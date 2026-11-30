@@ -56,6 +56,12 @@ const QUOTES = [
 'Tu viens de prouver que tu es plus fort que tes excuses. Récupère bien.',
 'Séance validée. Le progrès se construit une série à la fois.'
 ];
+const SLOTS = [
+['face_froid', 'Face', 'À froid'], ['face_pose', 'Face', 'En pose'],
+['dos_froid', 'Dos', 'À froid'], ['dos_pose', 'Dos', 'En pose'],
+['cote_froid', 'Côté', 'À froid'], ['cote_pose', 'Côté', 'En pose']
+];
+const CAMERA = 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z';
 /* ---------- état ---------- */
 const S = {
 user: null, role: null, screen: 'accueil', loading: true,
@@ -69,6 +75,7 @@ vals: {},                  // clé de série -> { kg, reps, eff }
 selSession: null, selEx: 0, run: null, warmOpen: false, busy: {},
 records: [], best: [], messages: [], logs: {},
 rest: null, bilan: null, recovery: false, drafts: {},
+photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null,
 coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null }
 };
 /* ---------- authentification ---------- */
@@ -77,7 +84,7 @@ if (event === 'PASSWORD_RECOVERY') { S.recovery = true; S.user = session && sess
 if (event === 'SIGNED_OUT') { resetState(); render(); }
 });
 function resetState() {
-Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {} });
+Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {}, photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null });
 stopTicker();
 }
 async function boot() {
@@ -175,6 +182,7 @@ if (run && S.sessions.some((s) => s.id === run.psId) && S.done[run.psId] && S.do
 else { S.run = null; store.del('lac_run'); }
 if (!S.selSession) { const nx = nextSession(); S.selSession = nx ? nx.id : (S.sessions[0] && S.sessions[0].id); }
 await loadLogs();
+await loadMyPhotos();
 }
 function mapDoneSets(sess) {
 const ds = S.done[sess.id];
@@ -215,6 +223,101 @@ const now = new Date(); const dow = (now.getDay() + 6) % 7; const mon = new Date
 const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 return names.map((n, i) => { const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i); return { name: n, iso: isoDay(d), today: isoDay(d) === isoDay(now) }; });
 }
+/* ---------- bilan photo ---------- */
+const BUCKET = 'bilans';
+const curWeek = () => weekDays()[0].iso;
+const slotLabel = (slot) => { const s = SLOTS.find((x) => x[0] === slot); return s ? s[1] + ' · ' + s[2] : slot; };
+const weekLabel = (iso) => 'Semaine du ' + dateFr(iso + 'T12:00:00', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const photoWeeks = (rows) => [...new Set(rows.map((r) => r.week_start))].sort().reverse();
+async function loadMyPhotos() {
+S.photos = await q(sb.from('photo_checks').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(150), true).catch(() => []) || [];
+}
+async function signPhotos(rows) {
+const need = [...new Set(rows.map((r) => r.path))].filter((p) => p && (!S.photoUrls[p] || (!S.photoUrls[p].local && Date.now() - S.photoUrls[p].t > 45 * 60 * 1000)));
+if (!need.length) return;
+const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(need, 3600);
+if (error) { console.error(error); return; }
+(data || []).forEach((d) => { if (d.signedUrl) S.photoUrls[d.path] = { url: d.signedUrl, t: Date.now() }; });
+}
+function shrinkPhoto(file) {
+return new Promise((resolve, reject) => {
+const src = URL.createObjectURL(file);
+const img = new Image();
+img.onload = () => {
+const r = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+const c = document.createElement('canvas');
+c.width = Math.round(img.naturalWidth * r); c.height = Math.round(img.naturalHeight * r);
+c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+URL.revokeObjectURL(src);
+c.toBlob((b) => (b ? resolve(b) : reject(new Error('compression'))), 'image/jpeg', 0.85);
+};
+img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('format')); };
+img.src = src;
+});
+}
+async function uploadPhoto(slot, file) {
+if (!file || S.photoBusy[slot]) return;
+S.photoBusy[slot] = true; render();
+const wk = curWeek();
+try {
+const blob = await shrinkPhoto(file);
+const path = `${S.me.id}/${wk}/${slot}-${Date.now()}.jpg`;
+const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+if (up.error) throw up.error;
+const old = S.photos.find((r) => r.week_start === wk && r.slot === slot);
+const pose = (S.poseDraft[slot] != null ? S.poseDraft[slot] : (old && old.pose_name)) || null;
+const row = await q(sb.from('photo_checks').upsert({ student_id: S.me.id, week_start: wk, slot, path, pose_name: pose, taken_at: new Date().toISOString() }, { onConflict: 'student_id,week_start,slot' }).select('*').single(), true);
+if (old && old.path !== path) sb.storage.from(BUCKET).remove([old.path]).catch(() => null);
+S.photos = [row].concat(S.photos.filter((r) => r !== old));
+S.photoUrls[path] = { url: URL.createObjectURL(blob), t: Date.now(), local: true };
+delete S.poseDraft[slot];
+toast('Photo enregistrée');
+} catch (e) {
+console.error(e);
+toast(e && e.message === 'format' ? 'Format de photo non reconnu : prends-la en JPEG ou PNG.' : 'La photo n’a pas pu être envoyée, réessaie.', true);
+}
+S.photoBusy[slot] = false; render();
+}
+async function savePose(slot, value) {
+const txt = value.trim();
+const row = S.photos.find((r) => r.week_start === curWeek() && r.slot === slot);
+if (!row) { S.poseDraft[slot] = txt; return; }
+if ((row.pose_name || '') === txt) return;
+try { await q(sb.from('photo_checks').update({ pose_name: txt || null }).eq('id', row.id)); row.pose_name = txt || null; toast('Pose enregistrée'); } catch (e) { /* toast */ }
+}
+function photoGrid(rows, editable) {
+return `<div class="ph-grid">${SLOTS.map(([slot, side, kind]) => {
+const r = rows.find((x) => x.slot === slot);
+const u = r && S.photoUrls[r.path];
+const busy = editable && S.photoBusy[slot];
+const isPose = /_pose$/.test(slot);
+const picker = (inner, cls) => `<label class="${cls}">${inner}<input type="file" accept="image/*" data-photo="${slot}" class="sr-only"></label>`;
+let media;
+if (busy) media = '<div class="ph-box ph-wait"><div class="spinner"></div><span class="t-12 c-muted">Envoi…</span></div>';
+else if (r) media = `<button class="ph-box ph-img" data-act="ph-view" data-path="${esc(r.path)}" aria-label="Agrandir ${esc(side + ' ' + kind)}">${u ? `<img src="${esc(u.url)}" alt="${esc(side + ' ' + kind)}" loading="lazy">` : '<div class="spinner"></div>'}</button>`;
+else if (editable) media = picker(`${svg(CAMERA, 26, '#B8A6FF')}<span class="t-13 t-strong">Ajouter</span>`, 'ph-box ph-add');
+else media = '<div class="ph-box ph-none"><span class="t-12 c-muted">Pas de photo</span></div>';
+const pose = isPose ? (editable
+? `<input class="input ph-pose" data-pose="${slot}" maxlength="60" autocomplete="off" placeholder="Nom de la pose" aria-label="Pose choisie ${side}" value="${esc(r ? (r.pose_name || '') : (S.poseDraft[slot] || ''))}">`
+: (r && r.pose_name ? `<span class="t-12 c-soft">Pose : ${esc(r.pose_name)}</span>` : '')) : '';
+return `<div class="ph-tile"><span class="ph-lab"><strong>${side}</strong> · ${kind}</span>${media}
+${r ? `<span class="t-12 c-muted">${dateFr(r.taken_at, { day: '2-digit', month: '2-digit', year: 'numeric' })} à ${timeFr(r.taken_at)}</span>` : ''}
+${editable && r && !busy ? picker('Remplacer', 'link-btn ph-redo') : ''}${pose}</div>`;
+}).join('')}</div>`;
+}
+function photoWeekPicker(weeks, sel) {
+if (weeks.length < 2) return '';
+return `<div class="chips">${weeks.map((w) => `<button class="chip" data-act="ph-week" data-w="${w}" style="border:none;min-height:36px;${w === sel ? 'background:#B8A6FF;color:#120E24;font-weight:700' : ''}">${dateFr(w + 'T12:00:00')}</button>`).join('')}</div>`;
+}
+function viewLightbox() {
+const lb = S.lightbox; const u = S.photoUrls[lb.path];
+return `<div class="lightbox" role="dialog" aria-modal="true" aria-label="${esc(lb.title)}">
+<div class="lb-top"><span class="col"><span class="t-15 t-strong">${esc(lb.title)}</span><span class="t-12 c-muted">${esc(lb.sub)}</span></span><button class="icon-btn" data-act="ph-close" aria-label="Fermer">${svg('M6 6l12 12M18 6L6 18', 20)}</button></div>
+<div class="lb-img">${u ? `<img src="${esc(u.url)}" alt="${esc(lb.title)}">` : '<div class="spinner"></div>'}</div>
+<button class="btn primary" data-act="ph-dl">${svg('M12 4v11M7 10l5 5 5-5M5 20h14', 20, '#120E24')}Télécharger la photo</button>
+</div>`;
+}
+function photoRows() { return S.role === 'coach' ? ((S.coach.detail && S.coach.detail.photos) || []) : S.photos; }
 /* ---------- calculs élève ---------- */
 const sessById = (id) => S.sessions.find((s) => s.id === id);
 function sessStats(sess) {
@@ -277,7 +380,7 @@ let html = '';
 if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
-$app.innerHTML = html;
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '');
 afterRender();
 }
 function afterRender() {
@@ -320,13 +423,14 @@ case 'progres': body = viewProgres(); break;
 case 'messages': body = viewMessages(); break;
 case 'compte': body = viewCompte(); break;
 case 'records': body = viewRecords(); break;
+case 'photos': body = viewPhotos(); break;
 default: body = viewAccueil();
 }
 return body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['messages', 'Messages', ICON.chat, unread || '']]);
 }
 function viewAccueil() {
 const name = (S.me.first_name || S.me.nickname || '').trim();
-if (!S.cur) return `<div class="screen">${brand(true)}<div class="head"><h1>Salut ${esc(name)}</h1></div><div class="card"><p class="empty">Ton coach n’a pas encore publié ton programme. Tu le verras ici dès qu’il sera en ligne.</p></div></div>`;
+if (!S.cur) return `<div class="screen">${brand(true)}<div class="head"><h1>Salut ${esc(name)}</h1></div><div class="card"><p class="empty">Ton coach n’a pas encore publié ton programme. Tu le verras ici dès qu’il sera en ligne.</p></div>${photoCard()}</div>`;
 const nx = nextSession();
 const g = weeklyGains();
 const allDone = !nx && S.sessions.length;
@@ -337,6 +441,7 @@ ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
 ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p></div>` : ''}
+${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
 <button class="tap card row" data-act="go" data-to="records" style="flex-direction:row;min-height:56px">${svg('M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3', 22, '#B8A6FF')}<span class="grow t-14 t-strong">Mes records</span><span class="t-13 c-muted">${S.records.length} exercices →</span></button>
 </div>`;
@@ -351,6 +456,7 @@ const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.lengt
 return `<div class="screen">
 <div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${photoCard()}
 <div class="card"><h2>Poids à jeun &amp; pas</h2>
 <div class="log-head"><span>Jour</span><span>Poids (kg)</span><span>Pas</span></div>
 ${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Poids à jeun ${d.name}" inputmode="decimal" placeholder="—" data-log="w" data-day="${d.iso}" value="${r.fasting_weight == null ? '' : esc(fmt(r.fasting_weight))}"><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
@@ -459,6 +565,25 @@ ${lifts.map((l) => `<div class="grid-row"><span>${esc(l.name)}</span><span class
 <button class="btn dark" data-act="go" data-to="records">Voir tous mes records</button>
 </div>`;
 }
+function viewPhotos() {
+const wk = curWeek();
+const weeks = photoWeeks(S.photos); if (!weeks.includes(wk)) weeks.unshift(wk);
+const sel = S.photoWeek && weeks.includes(S.photoWeek) ? S.photoWeek : wk;
+const rows = S.photos.filter((r) => r.week_start === sel);
+const editable = sel === wk;
+return `<div class="screen">
+<button class="link-btn" data-act="go" data-to="accueil" style="align-self:flex-start;text-decoration:none;padding:0">← Accueil</button>
+<div class="head"><span class="kicker">Bilan photo</span><h1 class="lg">${editable ? 'Tes photos de la semaine' : 'Bilan précédent'}</h1><span class="sub">${weekLabel(sel)} · ${rows.length}/6 photos</span></div>
+${editable ? `<div class="card flat"><span class="t-14" style="line-height:1.5">Une photo à froid et une en pose pour chaque côté. Pour les poses, choisis celle que tu veux et note-la si tu le souhaites. Même endroit et même lumière chaque semaine pour bien voir l’évolution.</span><span class="t-12 c-muted">Tes photos ne sont visibles que par toi et Lucas.</span></div>` : ''}
+${photoWeekPicker(weeks, sel)}
+${photoGrid(rows, editable)}
+${editable && rows.length === 6 ? '<span class="t-14 c-green t-strong" style="text-align:center">Bilan photo complet ✓ Lucas le reçoit automatiquement.</span>' : ''}
+</div>`;
+}
+function photoCard() {
+const n = S.photos.filter((r) => r.week_start === curWeek()).length;
+return `<button class="tap card row" data-act="go" data-to="photos" style="flex-direction:row;min-height:56px">${svg(CAMERA, 22, '#B8A6FF')}<span class="col grow"><span class="t-14 t-strong">Bilan photo de la semaine</span><span class="t-12 c-muted">${n === 6 ? 'Complet' : n + ' / 6 photos'}</span></span><span class="tag ${n === 6 ? 'done' : (n ? 'run' : 'todo')}">${n === 6 ? 'Fait' : (n ? 'En cours' : 'À faire')}</span></button>`;
+}
 function viewRecords() {
 const rows = S.records.slice().sort((a, b) => (b.best_load || 0) - (a.best_load || 0));
 return `<div class="screen">
@@ -522,6 +647,7 @@ ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinn
 <div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}</span></span>${d.prog ? `<span class="tag ${d.prog.status === 'published' ? 'todo' : 'done'}">${d.prog.status === 'published' ? 'Publié' : 'Brouillon'}</span>` : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
+${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
@@ -554,14 +680,17 @@ const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
 const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
-const [summary, records, logs] = await Promise.all([
+const [summary, records, logs, photos] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps').eq('student_id', id).order('best_load', { ascending: false }).limit(6), true).catch(() => []),
-q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => [])
+q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => []),
+q(sb.from('photo_checks').select('*').eq('student_id', id).order('week_start', { ascending: false }).limit(150), true).catch(() => [])
 ]);
+await signPhotos((photos || []).filter((r) => r.week_start === (photos[0] || {}).week_start));
 const ws = (logs || []).map((l) => num(l.fasting_weight)).filter((v) => v != null);
 if (C.stu !== id) return;
-C.detail = { prog, summary: summary || [], records: records || [], avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
+C.photoWeek = null;
+C.detail = { prog, summary: summary || [], records: records || [], photos: photos || [], avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
 render();
 }
 async function markRead() {
@@ -724,6 +853,7 @@ async go(el) {
 const to = el.dataset.to;
 if (to === 'seance' && S.bilan && S.screen !== 'seance') S.bilan = null;
 S.screen = to;
+if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); await signPhotos(S.photos.filter((r) => r.week_start === curWeek())); }
 if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
@@ -743,6 +873,27 @@ warm() { S.warmOpen = !S.warmOpen; render(); },
 end() { endSession(); },
 'rest-add'() { if (S.rest) { S.rest.end = Math.max(S.rest.end, Date.now()) + 30000; S.rest.rang = false; updateTicker(); } },
 'rest-skip'() { S.rest = null; render(); },
+async 'ph-week'(el) {
+const w = el.dataset.w;
+if (S.role === 'coach') S.coach.photoWeek = w; else S.photoWeek = w;
+render(); await signPhotos(photoRows().filter((r) => r.week_start === w)); render();
+},
+async 'ph-view'(el) {
+const r = photoRows().find((x) => x.path === el.dataset.path); if (!r) return;
+const who = S.role === 'coach' ? ((S.coach.students.find((s) => s.id === r.student_id) || {}).nickname || '') : '';
+S.lightbox = { path: r.path, row: r, title: (who ? who + ' · ' : '') + slotLabel(r.slot) + (r.pose_name ? ' (' + r.pose_name + ')' : ''), sub: weekLabel(r.week_start) + ' · prise le ' + dateFr(r.taken_at, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + timeFr(r.taken_at) };
+render(); await signPhotos([r]); render();
+},
+'ph-close'() { S.lightbox = null; render(); },
+async 'ph-dl'() {
+const lb = S.lightbox; if (!lb) return;
+const r = lb.row;
+const who = S.role === 'coach' ? ((S.coach.students.find((s) => s.id === r.student_id) || {}).nickname || 'eleve') : ((S.me && S.me.nickname) || 'bilan');
+const name = `${norm(who).replace(/[^a-z0-9]+/g, '-')}_${r.week_start}_${r.slot}.jpg`;
+const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(r.path, 300, { download: name });
+if (error || !data) { toast('Téléchargement impossible, réessaie.', true); return; }
+const a = document.createElement('a'); a.href = data.signedUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+},
 async 'save-final'() {
 const b = S.bilan; const note = (document.getElementById('final-note') || {}).value || '';
 if (note.trim()) { try { await q(sb.from('done_sessions').update({ final_note: note.trim() }).eq('id', b.dsId)); toast('Envoyé à Lucas'); } catch (e) { return; } }
@@ -774,6 +925,11 @@ const sess = sessById(S.run ? S.run.psId : S.selSession); const f = sess && find
 if (f && f.s.doneRow) updateDoneSet(key);
 } else if (t.matches('[data-remark]')) {
 saveRemark(parseInt(t.dataset.remark, 10), t.value);
+} else if (t.matches('[data-photo]')) {
+const file = t.files && t.files[0]; t.value = '';
+uploadPhoto(t.dataset.photo, file);
+} else if (t.matches('[data-pose]')) {
+savePose(t.dataset.pose, t.value);
 } else if (t.matches('[data-log]')) {
 saveLog(t.dataset.day);
 }
@@ -781,6 +937,7 @@ saveLog(t.dataset.day);
 $app.addEventListener('input', (ev) => {
 const t = ev.target;
 if (t.matches('.set-input[data-v]')) { const set = t.closest('[data-set]'); if (set) readSetInputs(set.dataset.set); }
+else if (t.matches('[data-pose]') && !S.photos.some((r) => r.week_start === curWeek() && r.slot === t.dataset.pose)) S.poseDraft[t.dataset.pose] = t.value;
 else if (t.matches('[data-remark]') && S.run) S.drafts[S.run.psId + '#' + t.dataset.remark] = t.value;
 });
 async function saveLog(day) {
@@ -818,6 +975,7 @@ const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
 }
 });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.lightbox) { S.lightbox = null; render(); } });
 /* ---------- démarrage ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();
