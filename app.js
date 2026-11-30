@@ -1,0 +1,824 @@
+/* Lucas Amardeil Coaching — application web (élèves + coach)
+Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun voit). */
+(() => {
+'use strict';
+const cfg = window.LAC_CONFIG;
+const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
+auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+const $app = document.getElementById('app');
+const $toast = document.getElementById('toast');
+/* ---------- utilitaires ---------- */
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const num = (v) => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(',', '.').replace(/[^0-9.\-]/g, '')); return Number.isFinite(n) ? n : null; };
+const fmt = (n, d = 2) => (n == null || n === '' || !Number.isFinite(Number(n))) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+const firstInt = (s) => { const m = String(s || '').match(/\d+/); return m ? m[0] : ''; };
+const pad2 = (n) => String(n).padStart(2, '0');
+const clock = (sec) => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? `${h}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`; };
+const dateFr = (d, opts) => new Date(d).toLocaleDateString('fr-FR', opts || { day: '2-digit', month: '2-digit' });
+const timeFr = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const store = {
+get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } },
+del(k) { try { localStorage.removeItem(k); } catch (e) { /* stockage indisponible */ } }
+};
+let toastTimer;
+function toast(msg, bad) {
+$toast.textContent = msg; $toast.className = 'toast show' + (bad ? ' bad' : '');
+clearTimeout(toastTimer); toastTimer = setTimeout(() => { $toast.className = 'toast'; }, 2600);
+}
+async function q(promise, quiet) {
+const { data, error } = await promise;
+if (error) { console.error(error); if (!quiet) toast('Problème de connexion, réessaie.', true); throw error; }
+return data;
+}
+const PAIN_RX = /(douleur|mal (au|à|a la|aux)|j'ai mal|gene|gêne|blessure|bless|tendin|pincement|craqu)/i;
+/* ---------- icônes ---------- */
+const ICON = {
+home: 'M3 11l9-7 9 7v9h-6v-6H9v6H3z',
+week: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',
+lift: 'M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12',
+prog: 'M3 20h18M6 16l4-5 4 3 6-8',
+chat: 'M4 5h16v11H8l-4 4z',
+user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+pulse: 'M3 12h4l3-8 4 16 3-8h4',
+group: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6'
+};
+const svg = (d, size = 20, stroke = 'currentColor', w = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
+const CHECK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>`;
+const LOGO = (id) => `<svg width="36" height="36" viewBox="0 0 120 120" role="img" aria-label="Lucas Amardeil Coaching"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A1C7A"></stop><stop offset="1" stop-color="#1A0B38"></stop></linearGradient></defs><rect width="120" height="120" rx="27" fill="url(#${id})"></rect><g transform="translate(60 60) scale(.72) translate(-60 -60)"><rect x="18" y="57" width="84" height="6" rx="3" fill="#B8A6FF"></rect><rect x="15" y="43" width="8" height="34" rx="4" fill="#F4F2FB"></rect><rect x="26" y="31" width="11" height="58" rx="5.5" fill="#F4F2FB"></rect><rect x="40" y="53" width="4" height="14" rx="2" fill="#F4F2FB"></rect><rect x="76" y="53" width="4" height="14" rx="2" fill="#F4F2FB"></rect><rect x="83" y="31" width="11" height="58" rx="5.5" fill="#F4F2FB"></rect><rect x="97" y="43" width="8" height="34" rx="4" fill="#F4F2FB"></rect></g></svg>`;
+const brand = (withGear) => `<div class="brand-row"><div class="brand">${LOGO('lg' + Math.random().toString(36).slice(2, 7))}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>${withGear ? `<button class="icon-btn" data-act="go" data-to="compte" aria-label="Mon compte">${svg(ICON.user, 20)}</button>` : ''}</div>`;
+const QUOTES = [
+'Chaque kilo soulevé aujourd’hui te rapproche de tes objectifs. Bien joué !',
+'La régularité bat le talent. Encore une séance de faite, continue comme ça !',
+'Tu viens de prouver que tu es plus fort que tes excuses. Récupère bien.',
+'Séance validée. Le progrès se construit une série à la fois.'
+];
+/* ---------- état ---------- */
+const S = {
+user: null, role: null, screen: 'accueil', loading: true,
+me: null, scale: 'RIR', cur: null, prev: null,
+sessions: [],              // séances de la semaine en cours (modèle construit)
+prevByName: {},            // nom de séance -> { exNorm: [sets faits semaine passée] }
+done: {},                  // planned_session_id -> done_session
+sets: {},                  // done_session_id -> [done_sets]
+remarks: {},               // done_session_id -> [remarks]
+vals: {},                  // clé de série -> { kg, reps, eff }
+selSession: null, selEx: 0, run: null, warmOpen: false, busy: {},
+records: [], best: [], messages: [], logs: {},
+rest: null, bilan: null, recovery: false, drafts: {},
+coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null }
+};
+/* ---------- authentification ---------- */
+sb.auth.onAuthStateChange((event, session) => {
+if (event === 'PASSWORD_RECOVERY') { S.recovery = true; S.user = session && session.user; render(); return; }
+if (event === 'SIGNED_OUT') { resetState(); render(); }
+});
+function resetState() {
+Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {} });
+stopTicker();
+}
+async function boot() {
+const { data } = await sb.auth.getSession();
+S.user = data.session ? data.session.user : null;
+if (!S.user) { S.loading = false; render(); return; }
+await afterLogin();
+}
+async function afterLogin() {
+S.loading = true; render();
+try {
+const isCoach = await q(sb.rpc('is_coach'), true).catch(() => false);
+S.role = isCoach ? 'coach' : 'student';
+if (S.role === 'coach') { S.screen = 'activite'; await loadCoach(); }
+else { S.screen = 'accueil'; await loadStudent(); }
+} catch (e) { console.error(e); }
+S.loading = false; render();
+if (S.role === 'student' && S.run) startTicker();
+}
+/* ---------- données élève ---------- */
+function buildSession(ps, lines) {
+const ex = [];
+lines.slice().sort((a, b) => (a.position || 0) - (b.position || 0)).forEach((l) => {
+const last = ex[ex.length - 1];
+if (last && norm(last.name) === norm(l.exercise)) last.lines.push(l);
+else ex.push({ name: l.exercise || 'Exercice', lines: [l] });
+});
+ex.forEach((e, i) => {
+e.idx = i;
+e.key = ps.id + '#' + i;
+e.sets = [];
+e.lines.forEach((l) => {
+const n = Math.max(1, parseInt(l.sets, 10) || 1);
+for (let j = 0; j < n; j++) e.sets.push({ line: l, sn: j + 1, key: l.id + ':' + (j + 1) });
+});
+const pick = (f) => { const l = e.lines.find((x) => x[f]); return l ? l[f] : null; };
+e.rest = pick('rest'); e.variant = pick('variant'); e.tempo = pick('tempo'); e.video = pick('video_url'); e.ramp = pick('ramp');
+e.strength = e.lines.some((l) => l.is_strength);
+});
+let warm = null;
+if (ps.warmup) {
+try {
+const w = typeof ps.warmup === 'string' ? JSON.parse(ps.warmup) : ps.warmup;
+const items = Array.isArray(w) ? w : (w.items || []);
+if (items.length) warm = { title: (w && w.title) || 'Échauffement', items: items.map((it) => Array.isArray(it) ? { name: it[0], dose: it[1] } : { name: it.name || it.exercise || '', dose: it.dose || it.reps || '' }) };
+} catch (e) { warm = null; }
+}
+return { id: ps.id, name: ps.name || 'Séance', position: ps.position, ex, warm, setsTotal: ex.reduce((a, e) => a + e.sets.length, 0) };
+}
+async function loadStudent() {
+const uid = S.user.id;
+S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
+if (!S.me) return;
+S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
+const progs = await q(sb.from('programs').select('id,week_label,week_order,coach_message,published_at').eq('student_id', S.me.id).eq('status', 'published').order('week_order', { ascending: false }).limit(2));
+S.cur = progs[0] || null; S.prev = progs[1] || null;
+const progIds = progs.map((p) => p.id);
+const [pss, recs, best, msgs] = await Promise.all([
+progIds.length ? q(sb.from('planned_sessions').select('id,name,position,warmup,program_id').in('program_id', progIds).order('position')) : [],
+q(sb.from('v_records').select('exercise,best_load,best_reps,best_e1rm,best_date').eq('student_id', S.me.id), true).catch(() => []),
+q(sb.from('v_exercise_best').select('week_label,week_order,exercise,best_load_kg,est_1rm_kg').eq('student_id', S.me.id).order('week_order', { ascending: false }).limit(400), true).catch(() => []),
+q(sb.from('messages').select('id,author,body,created_at').eq('student_id', S.me.id).order('created_at', { ascending: true }).limit(300), true).catch(() => [])
+]);
+S.records = recs || []; S.best = best || []; S.messages = msgs || [];
+const psIds = pss.map((p) => p.id);
+const lines = psIds.length ? await q(sb.from('planned_lines').select('*').in('session_id', psIds)) : [];
+const dss = psIds.length ? await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg,final_note').in('planned_session_id', psIds)) : [];
+const dsIds = dss.map((d) => d.id);
+const [dsets, rems] = await Promise.all([
+dsIds.length ? q(sb.from('done_sets').select('id,done_session_id,planned_line_id,exercise,set_number,load_kg,reps,effort,failed,logged_at').in('done_session_id', dsIds)) : [],
+dsIds.length ? q(sb.from('remarks').select('id,done_session_id,exercise,body,is_pain,created_at').in('done_session_id', dsIds)) : []
+]);
+S.done = {}; S.sets = {}; S.remarks = {};
+dss.forEach((d) => { S.done[d.planned_session_id] = d; S.sets[d.id] = []; S.remarks[d.id] = []; });
+dsets.forEach((x) => (S.sets[x.done_session_id] = S.sets[x.done_session_id] || []).push(x));
+rems.forEach((r) => (S.remarks[r.done_session_id] = S.remarks[r.done_session_id] || []).push(r));
+const linesBy = {};
+lines.forEach((l) => (linesBy[l.session_id] = linesBy[l.session_id] || []).push(l));
+const curPs = pss.filter((p) => S.cur && p.program_id === S.cur.id).sort((a, b) => (a.position || 0) - (b.position || 0));
+const prevPs = pss.filter((p) => S.prev && p.program_id === S.prev.id);
+S.sessions = curPs.map((p) => buildSession(p, linesBy[p.id] || []));
+S.prevByName = {};
+prevPs.forEach((p) => {
+const ds = S.done[p.id];
+if (!ds) return;
+const pos = {}; (linesBy[p.id] || []).forEach((l) => { pos[l.id] = l.position || 0; });
+const arr = (S.sets[ds.id] || []).slice().sort((a, b) => ((pos[a.planned_line_id] || 0) - (pos[b.planned_line_id] || 0)) || ((a.set_number || 0) - (b.set_number || 0)));
+const byEx = {};
+arr.forEach((x) => (byEx[norm(x.exercise)] = byEx[norm(x.exercise)] || []).push(x));
+S.prevByName[norm(p.name)] = byEx;
+});
+S.sessions.forEach(mapDoneSets);
+const run = store.get('lac_run');
+if (run && S.sessions.some((s) => s.id === run.psId) && S.done[run.psId] && S.done[run.psId].id === run.dsId) { S.run = run; S.selSession = run.psId; }
+else { S.run = null; store.del('lac_run'); }
+if (!S.selSession) { const nx = nextSession(); S.selSession = nx ? nx.id : (S.sessions[0] && S.sessions[0].id); }
+await loadLogs();
+}
+function mapDoneSets(sess) {
+const ds = S.done[sess.id];
+sess.ex.forEach((e) => { e.sets = e.sets.filter((s) => !s.extra); e.sets.forEach((s) => { s.doneRow = null; }); });
+if (!ds) return;
+const rows = (S.sets[ds.id] || []).slice().sort((a, b) => (a.set_number || 0) - (b.set_number || 0) || String(a.logged_at).localeCompare(String(b.logged_at)));
+const used = new Set();
+sess.ex.forEach((e) => e.sets.forEach((s) => {
+const r = rows.find((x) => !used.has(x.id) && x.planned_line_id === s.line.id && (x.set_number || 1) === s.sn);
+if (r) { used.add(r.id); s.doneRow = r; }
+}));
+sess.ex.forEach((e) => {
+rows.filter((x) => !used.has(x.id) && e.lines.some((l) => l.id === x.planned_line_id)).forEach((r) => {
+const slot = e.sets.find((s) => !s.doneRow && s.line.id === r.planned_line_id);
+used.add(r.id);
+if (slot) slot.doneRow = r;
+else e.sets.push({ line: e.lines.find((l) => l.id === r.planned_line_id), sn: r.set_number || e.sets.length + 1, key: 'x:' + r.id, extra: true, doneRow: r });
+});
+});
+rows.filter((x) => !used.has(x.id)).forEach((r) => {
+const e = sess.ex.find((ee) => norm(ee.name) === norm(r.exercise));
+if (!e) return;
+used.add(r.id);
+const slot = e.sets.find((s) => !s.doneRow);
+if (slot) slot.doneRow = r; else e.sets.push({ line: e.lines[0], sn: r.set_number || 1, key: 'x:' + r.id, extra: true, doneRow: r });
+});
+sess.ex.forEach((e) => e.sets.forEach((s) => {
+if (s.doneRow && !S.vals[s.key]) S.vals[s.key] = { kg: s.doneRow.load_kg == null ? '' : fmt(s.doneRow.load_kg), reps: s.doneRow.reps == null ? '' : String(s.doneRow.reps), eff: s.doneRow.effort || '' };
+}));
+}
+async function loadLogs() {
+const days = weekDays();
+const rows = await q(sb.from('daily_logs').select('log_date,fasting_weight,steps').eq('student_id', S.me.id).gte('log_date', days[0].iso).lte('log_date', days[6].iso), true).catch(() => []);
+S.logs = {}; (rows || []).forEach((r) => { S.logs[r.log_date] = r; });
+}
+function weekDays() {
+const now = new Date(); const dow = (now.getDay() + 6) % 7; const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow);
+const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+return names.map((n, i) => { const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i); return { name: n, iso: isoDay(d), today: isoDay(d) === isoDay(now) }; });
+}
+/* ---------- calculs élève ---------- */
+const sessById = (id) => S.sessions.find((s) => s.id === id);
+function sessStats(sess) {
+let done = 0; sess.ex.forEach((e) => e.sets.forEach((s) => { if (s.doneRow) done++; }));
+const total = Math.max(sess.setsTotal, done);
+const ds = S.done[sess.id];
+const status = (ds && ds.duration_s) || (total && done >= sess.setsTotal) ? 'Fait' : (done ? 'En cours' : 'À faire');
+return { done, total, status };
+}
+function nextSession() { return S.sessions.find((s) => sessStats(s).status !== 'Fait') || null; }
+function prevSet(sess, e, k) {
+const byEx = S.prevByName[norm(sess.name)];
+if (!byEx) return null;
+const arr = byEx[norm(e.name)];
+return arr && arr[k] ? arr[k] : null;
+}
+function setInfo(sess, e, s, k) {
+const l = s.line || {};
+const last = prevSet(sess, e, k);
+const realSets = e.sets.filter((x) => !x.extra).length;
+const label = l.set_type || (s.extra ? 'Série en plus' : (realSets > 1 ? 'Série ' + (k + 1) : 'Série'));
+const target = [l.reps ? l.reps + ' reps' : '', l.effort_target ? S.scale + ' ' + l.effort_target : ''].filter(Boolean).join(' · ');
+const imposed = num(l.imposed_load);
+return {
+label, target, imposed, last,
+lastTxt: last ? `${fmt(last.load_kg)} kg × ${last.reps == null ? '—' : last.reps}${last.effort ? ' · ' + S.scale + ' ' + last.effort : ''}` : '',
+kgHint: imposed != null ? fmt(imposed) : (last && last.load_kg != null ? fmt(last.load_kg) : 'kg'),
+repsHint: last && last.reps != null ? String(last.reps) : (firstInt(l.reps) || 'reps')
+};
+}
+function effortOpts() { return S.scale === 'RIR' ? ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] : ['6', '6,5', '7', '7,5', '8', '8,5', '9', '9,5', '10']; }
+function scaleHelp() { return S.scale === 'RIR' ? 'RIR (Reps In Reserve) : le nombre de répétitions que tu aurais encore pu faire, de 0 à 10 (0 = échec).' : 'RPE : la difficulté de la série, de 6 à 10 (10 = échec, 9 = il t’en restait 1).'; }
+function parseRest(txt) {
+const s = String(txt || '').toLowerCase();
+const m = s.match(/(\d+(?:[.,]\d+)?)\s*(?:[-–à]\s*\d+(?:[.,]\d+)?)?\s*(min|mn|m\b|'|sec|s\b)?/);
+if (!m) return 120;
+const v = num(m[1]);
+const unit = m[2] || (v > 10 ? 's' : 'min');
+return Math.round(/^s/.test(unit) ? v : v * 60) || 120;
+}
+function weeklyGains() {
+const weeks = [...new Set(S.best.map((b) => b.week_order))].sort((a, b) => b - a);
+if (weeks.length < 2) return { label: '', rows: [] };
+const [w1, w0] = weeks;
+const now = S.best.filter((b) => b.week_order === w1), before = S.best.filter((b) => b.week_order === w0);
+const rows = [];
+now.forEach((b) => {
+const p = before.find((x) => norm(x.exercise) === norm(b.exercise));
+if (p && b.best_load_kg != null && p.best_load_kg != null && Number(b.best_load_kg) > Number(p.best_load_kg)) rows.push({ name: b.exercise, detail: `${fmt(b.best_load_kg)} kg en ${b.week_label} (${fmt(p.best_load_kg)} kg en ${p.week_label})`, gain: '+' + fmt(b.best_load_kg - p.best_load_kg) + ' kg', g: b.best_load_kg - p.best_load_kg });
+});
+rows.sort((a, b) => b.g - a.g);
+return { label: (now[0] && now[0].week_label) || '', rows: rows.slice(0, 3) };
+}
+/* ---------- rendu ---------- */
+function render() {
+if (S.recovery) { $app.innerHTML = viewNewPassword(); return; }
+if (S.loading && S.user) { $app.innerHTML = '<div class="boot"><div class="spinner" role="status" aria-label="Chargement"></div></div>'; return; }
+if (!S.user) { $app.innerHTML = viewLogin(); return; }
+let html = '';
+if (S.role === 'coach') html = viewCoach();
+else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
+else html = viewStudent();
+$app.innerHTML = html;
+afterRender();
+}
+function afterRender() {
+const chat = document.getElementById('chat-end');
+if (chat) chat.scrollIntoView({ block: 'end' });
+updateTicker();
+}
+function viewLogin() {
+return `<form class="login" data-form="login" novalidate>
+<div class="brand">${LOGO('lgl')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
+<div class="head"><h1>Connexion</h1><span class="sub">Ton programme, tes séances et tes progrès.</span></div>
+<label class="field">E-mail<input class="input" type="email" name="email" autocomplete="email" inputmode="email" required></label>
+<label class="field">Mot de passe<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+<div class="err" id="login-err" role="alert"></div>
+<button class="btn primary" type="submit">Se connecter</button>
+<button class="link-btn" type="button" data-act="forgot">Mot de passe oublié ?</button>
+</form>`;
+}
+function viewNewPassword() {
+return `<form class="login" data-form="newpass" novalidate>
+<div class="brand">${LOGO('lgn')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
+<div class="head"><h1>Nouveau mot de passe</h1><span class="sub">Choisis un mot de passe d’au moins 8 caractères.</span></div>
+<label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
+<label class="field">Confirme-le<input class="input" type="password" name="p2" autocomplete="new-password" minlength="8" required></label>
+<div class="err" id="np-err" role="alert"></div>
+<button class="btn primary" type="submit">Enregistrer</button>
+</form>`;
+}
+function nav(items) {
+return `<nav class="nav" style="--cols:${items.length}" aria-label="Navigation">${items.map((t) => `<button data-act="go" data-to="${t[0]}" class="${S.screen === t[0] ? 'on' : ''}" ${S.screen === t[0] ? 'aria-current="page"' : ''}><span class="pill">${svg(t[2])}${t[3] ? `<span class="badge">${t[3]}</span>` : ''}</span><span class="lbl">${t[1]}</span></button>`).join('')}</nav>`;
+}
+/* ----- élève ----- */
+function viewStudent() {
+const unread = S.messages.filter((m) => m.author !== 'student' && m.created_at > (store.get('lac_seen_' + S.me.id, '') || '')).length;
+let body = '';
+switch (S.screen) {
+case 'semaine': body = viewSemaine(); break;
+case 'seance': body = S.bilan ? viewBilan() : (S.run ? viewRun() : viewIdle()); break;
+case 'progres': body = viewProgres(); break;
+case 'messages': body = viewMessages(); break;
+case 'compte': body = viewCompte(); break;
+case 'records': body = viewRecords(); break;
+default: body = viewAccueil();
+}
+return body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['messages', 'Messages', ICON.chat, unread || '']]);
+}
+function viewAccueil() {
+const name = (S.me.first_name || S.me.nickname || '').trim();
+if (!S.cur) return `<div class="screen">${brand(true)}<div class="head"><h1>Salut ${esc(name)}</h1></div><div class="card"><p class="empty">Ton coach n’a pas encore publié ton programme. Tu le verras ici dès qu’il sera en ligne.</p></div></div>`;
+const nx = nextSession();
+const g = weeklyGains();
+const allDone = !nx && S.sessions.length;
+return `<div class="screen">${brand(true)}
+<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)}</span><h1>Salut ${esc(name)}</h1></div>
+${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span class="row"><span class="chrono" style="font-size:16px"><span class="dot"></span><span data-chrono>${clock((Date.now() - S.run.start) / 1000)}</span></span><span class="grow t-14 t-strong">Séance en cours : ${esc((sessById(S.run.psId) || {}).name || '')}</span><span class="c-lilac">→</span></span></button>` : ''}
+${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
+${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
+${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
+${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p></div>` : ''}
+<button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
+<button class="tap card row" data-act="go" data-to="records" style="flex-direction:row;min-height:56px">${svg('M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3', 22, '#B8A6FF')}<span class="grow t-14 t-strong">Mes records</span><span class="t-13 c-muted">${S.records.length} exercices →</span></button>
+</div>`;
+}
+function viewSemaine() {
+if (!S.cur) return `<div class="screen"><div class="head"><h1 class="lg">Ta semaine</h1></div><div class="card"><p class="empty">Pas encore de programme publié.</p></div></div>`;
+const days = weekDays();
+const ws = days.map((d) => num((S.logs[d.iso] || {}).fasting_weight)).filter((v) => v != null);
+const st = days.map((d) => num((S.logs[d.iso] || {}).steps)).filter((v) => v != null);
+const avgW = ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '—';
+const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
+return `<div class="screen">
+<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)}</span><h1 class="lg">Ta semaine</h1></div>
+${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+<div class="card"><h2>Poids à jeun &amp; pas</h2>
+<div class="log-head"><span>Jour</span><span>Poids (kg)</span><span>Pas</span></div>
+${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Poids à jeun ${d.name}" inputmode="decimal" placeholder="—" data-log="w" data-day="${d.iso}" value="${r.fasting_weight == null ? '' : esc(fmt(r.fasting_weight))}"><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
+<div class="row between" style="border-top:1px solid var(--line);padding-top:10px"><span class="t-14 c-muted">Moyenne de la semaine</span><span class="t-14 t-strong">${avgW} · ${avgS}</span></div>
+</div>
+</div>`;
+}
+function viewIdle() {
+const sess = sessById(S.selSession);
+if (!sess) return `<div class="screen"><div class="head"><h1>Séance</h1></div><div class="card"><p class="empty">Aucune séance prévue pour l’instant.</p></div></div>`;
+const k = sessStats(sess);
+const pos = S.sessions.indexOf(sess) + 1;
+const label = k.status === 'Fait' ? 'Revoir / modifier la séance' : (k.done ? 'Reprendre la séance' : 'Lancer la séance');
+return `<div class="screen">${brand(true)}
+<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)} · Séance ${pos} / ${S.sessions.length}</span><h1 class="lg">${esc(sess.name)}</h1><span class="sub">${sess.ex.length} exercices · ${sess.setsTotal} séries${k.done ? ` · ${k.done} déjà notée${k.done > 1 ? 's' : ''}` : ''}</span></div>
+${S.sessions.length > 1 ? `<div class="chips">${S.sessions.map((s) => `<button class="chip" data-act="open-session" data-id="${s.id}" style="border:none;min-height:36px;${s.id === sess.id ? 'background:#B8A6FF;color:#120E24;font-weight:700' : ''}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+<button class="btn primary" data-act="start" data-id="${sess.id}"><svg width="18" height="18" viewBox="0 0 24 24" fill="#120E24" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>${label}</button>
+${sess.warm ? `<div class="card" style="padding:0;overflow:hidden"><button class="tap row between" data-act="warm" style="padding:14px 16px;min-height:48px"><span class="col"><span class="t-15 t-strong">${esc(sess.warm.title)}</span><span class="t-12 c-muted">${sess.warm.items.length} exercices · enchaîner sans repos</span></span><span class="t-13 c-lilac t-strong">${S.warmOpen ? 'Masquer' : 'Voir'}</span></button>${S.warmOpen ? `<div style="padding:0 16px 14px">${sess.warm.items.map((w) => `<div class="row between t-14" style="padding:8px 0;border-top:1px solid var(--line)"><span>${esc(w.name)}</span><span class="c-muted">${esc(w.dose)}</span></div>`).join('')}</div>` : ''}</div>` : ''}
+<span class="section-label">Au programme</span>
+${sess.ex.map((e, i) => { const reps = [...new Set(e.lines.map((l) => l.reps).filter(Boolean))]; const sum = `${e.sets.filter((s) => !s.extra).length} série${e.sets.length > 1 ? 's' : ''}${reps.length ? ' · ' + reps.join(' / ') + ' reps' : ''}${e.rest ? ' · repos ' + e.rest : ''}`; return `<div class="card tight row" style="flex-direction:row"><span class="num-badge">${i + 1}</span><span class="col grow"><span class="t-15 t-strong">${esc(e.name)}</span><span class="t-12 c-muted">${esc(sum)}</span></span></div>`; }).join('')}
+</div>`;
+}
+function viewRun() {
+const sess = sessById(S.run.psId);
+if (!sess) return viewIdle();
+const k = sessStats(sess);
+const fin = S.run.fin || {};
+const sel = Math.min(S.selEx, sess.ex.length - 1);
+const e = sess.ex[sel];
+const ds = S.done[sess.id];
+const rem = ds ? (S.remarks[ds.id] || []).find((r) => norm(r.exercise) === norm(e.name)) : null;
+const draftKey = sess.id + '#' + sel;
+const remTxt = S.drafts[draftKey] != null ? S.drafts[draftKey] : (rem ? rem.body : '');
+const doneIn = (x) => x.sets.filter((s) => s.doneRow).length;
+const isFin = !!fin[sel];
+const nextTodo = sess.ex.find((x, i) => i !== sel && !fin[i]);
+const allFin = sess.ex.every((x, i) => fin[i]);
+const chips = [e.variant, e.tempo ? 'Tempo ' + e.tempo : '', e.ramp ? 'Montée : ' + e.ramp : ''].filter(Boolean);
+return `<div class="screen">
+<div class="run-top"><span class="kicker">${esc(sess.name)} · exercice ${sel + 1} / ${sess.ex.length}</span><span class="chrono"><span class="dot"></span><span data-chrono>${clock((Date.now() - S.run.start) / 1000)}</span></span></div>
+<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${k.total}" aria-valuenow="${k.done}"><div style="width:${k.total ? Math.round(k.done / k.total * 100) : 0}%"></div></div>
+<div class="ex-tabs" role="tablist" aria-label="Exercices de la séance">${sess.ex.map((x, i) => `<button role="tab" aria-selected="${i === sel}" class="ex-tab ${i === sel ? 'sel' : ''} ${fin[i] ? 'fin' : ''}" data-act="pick-ex" data-i="${i}"><span class="n">${i + 1} · ${esc(x.name)}</span><span class="c">${fin[i] ? 'Terminé ✓' : doneIn(x) + ' / ' + x.sets.length}</span></button>`).join('')}</div>
+<div class="head" style="gap:8px"><h1 style="font-size:26px">${esc(e.name)}</h1>${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}${e.video ? `<a href="${esc(e.video)}" target="_blank" rel="noopener" class="row t-14 t-strong" style="text-decoration:none;min-height:36px;gap:8px">${svg('M10 8l6 4-6 4z M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 20, '#B8A6FF')}Voir la vidéo de l’exercice</a>` : ''}</div>
+<div class="rest-hint">${svg('M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2 2M9 2h6', 20, '#B8A6FF')}<span><span class="c-muted">Repos conseillé : </span><strong>${esc(e.rest || '2 min (par défaut)')}</strong></span></div>
+<div class="sets">${e.sets.map((s, i) => viewSet(sess, e, s, i)).join('')}<p class="scale-help">${scaleHelp()}</p></div>
+<label class="field">Remarque sur cet exercice<textarea class="textarea" rows="3" data-remark="${sel}" placeholder="Ressenti, difficulté, douleur, question pour ton coach…">${esc(remTxt)}</textarea></label>
+${!isFin ? `<button class="btn ghost-green" data-act="as-planned">Tout fait comme prévu</button><button class="btn green" data-act="finish-ex">${CHECK.replace('stroke-width', 'stroke="#0F2A1C" stroke-width')}Terminer cet exercice</button>` : `<div class="fin-box"><span class="t-14 t-strong c-green">Exercice terminé ✓</span><button class="link-btn" data-act="reopen-ex">Rouvrir</button></div>${nextTodo ? `<button class="btn outline" data-act="pick-ex" data-i="${nextTodo.idx}">Passer à : ${esc(nextTodo.name)}</button>` : ''}`}
+${allFin ? `<span class="t-14 c-green t-strong" style="text-align:center">Tous les exercices sont terminés. Appuie sur Terminer la séance pour voir ton bilan.</span>` : ''}
+<button class="btn ${allFin ? 'primary' : 'dark'}" data-act="end">Terminer la séance</button>
+</div>`;
+}
+function viewSet(sess, e, s, i) {
+const info = setInfo(sess, e, s, i);
+const v = S.vals[s.key] || {};
+const done = !!s.doneRow;
+const busy = S.busy[s.key];
+return `<div class="set ${done ? 'done' : ''}" data-set="${esc(s.key)}">
+<div class="set-head"><span class="set-label">${esc(info.label)}${done ? ' ✓' : ''}</span><span class="set-target">${esc(info.target)}</span></div>
+${info.lastTxt ? `<span class="set-last">Semaine dernière : ${esc(info.lastTxt)}</span>` : ''}
+${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coach : ${fmt(info.imposed)} kg</span>` : ''}
+<div class="set-grid">
+<label>Charge (kg)<input class="set-input" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
+<label>Reps<input class="set-input" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
+<label>${S.scale}<select class="set-input" data-v="eff"><option value="">—</option>${effortOpts().map((o) => `<option value="${o}" ${String(v.eff || '').replace('.', ',') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+<button class="check ${busy ? 'busy' : ''}" data-act="toggle-set" aria-label="${done ? 'Annuler la série' : 'Valider la série'}" aria-pressed="${done}">${CHECK}</button>
+</div>
+</div>`;
+}
+function viewRestBar() {
+if (!S.rest || S.screen !== 'seance') return '';
+return `<div class="rest-bar" id="rest-bar" role="timer" aria-live="off"><span class="t" id="rest-t">--:--</span><span class="l" id="rest-l">Repos</span><button data-act="rest-add">+30 s</button><button data-act="rest-skip">Passer</button></div>`;
+}
+function viewBilan() {
+const b = S.bilan;
+return `<div class="screen">${brand(false)}
+<div class="head"><span class="kicker">Séance terminée · ${esc(b.name)}</span><h1 class="lg">Ton bilan</h1></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div class="card" style="gap:4px"><span class="t-12 c-muted">Durée de la séance</span><span class="big-num">${clock(b.duration)}</span></div>
+<div class="card" style="gap:4px;background:#B8A6FF;color:#120E24"><span class="t-12 t-strong">Kilos soulevés au total</span><span class="big-num">${fmt(Math.round(b.tonnage), 0)} kg</span></div>
+</div>
+<div class="card accent"><span style="font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;line-height:1.3">${esc(b.quote)}</span><span class="t-13 c-muted">${b.done} séries sur ${b.total} · ton coach reçoit ta séance</span></div>
+<div class="card" style="padding:8px 16px;gap:0">${b.recap.map((r, i) => `<div class="col" style="padding:9px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-13 c-muted">${esc(r.sets || 'Pas de série notée')}</span>${r.note ? `<span class="t-13 c-soft" style="font-style:italic">${esc(r.note)}</span>` : ''}</div>`).join('')}</div>
+<label class="field">Un mot sur la séance en général<textarea class="textarea" rows="3" id="final-note" placeholder="Ex. : bonne séance, légère gêne lombaire sur le RDL">${esc(b.note || '')}</textarea></label>
+<button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
+</div>`;
+}
+function viewProgres() {
+const orms = S.records.filter((r) => r.best_e1rm != null).sort((a, b) => b.best_e1rm - a.best_e1rm).slice(0, 5);
+const weeks = [...new Set(S.best.map((b) => b.week_order))].sort((a, b) => b - a);
+let lifts = [], wNow = '', wPrev = '';
+if (weeks.length >= 2) {
+const now = S.best.filter((b) => b.week_order === weeks[0]); const pr = S.best.filter((b) => b.week_order === weeks[1]);
+wNow = now[0] ? now[0].week_label : ''; wPrev = pr[0] ? pr[0].week_label : '';
+now.forEach((b) => { const p = pr.find((x) => norm(x.exercise) === norm(b.exercise)); if (p && b.best_load_kg != null && p.best_load_kg != null) lifts.push({ name: b.exercise, prev: p.best_load_kg, now: b.best_load_kg, d: b.best_load_kg - p.best_load_kg }); });
+lifts.sort((a, b) => b.now - a.now); lifts = lifts.slice(0, 8);
+}
+return `<div class="screen">
+<div class="head"><span class="kicker">Progression</span><h1 class="lg">Tes progrès</h1></div>
+<div class="card"><div class="row between" style="margin-bottom:6px"><h2>1RM estimés</h2><span class="t-12 c-muted">d’après ta meilleure série</span></div>
+${orms.length ? orms.map((o) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(o.exercise)}</span><span class="t-12 c-muted">${fmt(o.best_load)} kg × ${o.best_reps}</span></span><span class="mid-num">${fmt(o.best_e1rm, 1)} kg</span></div>`).join('') : '<p class="empty">Note tes premières séries pour voir apparaître tes 1RM estimés.</p>'}
+</div>
+${lifts.length ? `<div class="card"><h2 style="margin-bottom:6px">Charges clés (meilleure série)</h2>
+<div class="grid-head"><span>Exercice</span><span>${esc(wPrev)}</span><span>${esc(wNow)}</span><span>Δ</span></div>
+${lifts.map((l) => `<div class="grid-row"><span>${esc(l.name)}</span><span class="c-muted">${fmt(l.prev)}</span><span class="t-strong">${fmt(l.now)}</span><span class="t-strong ${l.d > 0 ? 'c-green' : (l.d < 0 ? 'c-red' : 'c-muted')}">${l.d > 0 ? '+' : ''}${fmt(l.d)}</span></div>`).join('')}
+</div>` : ''}
+<button class="btn dark" data-act="go" data-to="records">Voir tous mes records</button>
+</div>`;
+}
+function viewRecords() {
+const rows = S.records.slice().sort((a, b) => (b.best_load || 0) - (a.best_load || 0));
+return `<div class="screen">
+<div class="head"><span class="kicker">Records</span><h1 class="lg">Mes records</h1><span class="sub">Ta meilleure charge par exercice, calculée à partir de tes séries.</span></div>
+${rows.length ? `<div class="card" style="gap:0">${rows.map((r) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(r.exercise)}</span><span class="t-12 c-muted">1RM estimé ${fmt(r.best_e1rm, 1)} kg</span></span><span class="t-15 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('')}</div>` : '<div class="card"><p class="empty">Pas encore de record : ils apparaissent dès que tu notes tes séries.</p></div>'}
+</div>`;
+}
+function viewMessages() {
+store.set('lac_seen_' + S.me.id, new Date().toISOString());
+return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
+<div class="row" style="padding:4px 4px 10px;border-bottom:1px solid var(--line)"><span class="num-badge" style="width:40px;height:40px;border-radius:20px;color:#B8A6FF">LA</span><span class="col"><span class="t-15 t-strong">Lucas Amardeil</span><span class="t-12 c-muted">Ton coach · répond sous 24 h en semaine</span></span></div>
+<div class="chat">${S.messages.length ? S.messages.map((m) => `<div class="bubble-wrap ${m.author === 'student' ? 'me' : 'them'} ${m.author === 'auto' ? 'auto' : ''}"><span class="bubble-meta">${m.author === 'auto' ? 'Réponse automatique · ' : ''}${dateFr(m.created_at, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${timeFr(m.created_at)}</span><span class="bubble">${esc(m.body)}</span></div>`).join('') : '<p class="empty">Pose ta question, signale une douleur ou raconte ta séance : Lucas te répond ici.</p>'}<span id="chat-end"></span></div>
+</div>
+<form class="composer" data-form="msg"><label class="sr-only" for="msg-in">Écrire un message</label><input id="msg-in" class="input" name="body" autocomplete="off" placeholder="Écris à ton coach…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
+}
+function viewCompte() {
+return `<div class="screen">${brand(false)}
+<div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
+<form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
+<label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
+<label class="field">Confirme-le<input class="input" type="password" name="p2" autocomplete="new-password" minlength="8" required></label>
+<div class="err" id="cp-err" role="alert"></div>
+<button class="btn primary" type="submit">Enregistrer</button>
+</form>
+<div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
+<button class="btn dark" data-act="logout">Se déconnecter</button>
+</div>`;
+}
+/* ----- coach ----- */
+function viewCoach() {
+const C = S.coach;
+const unread = Object.values(C.threads).reduce((a, t) => a + t.filter((m) => m.author === 'student' && !m.read_at).length, 0);
+let body = '';
+if (S.screen === 'eleves') body = viewCoachEleves();
+else if (S.screen === 'cmessages') body = viewCoachMessages();
+else if (S.screen === 'compte') body = viewCompte();
+else body = viewCoachActivite();
+return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
+}
+function studentPick() {
+const C = S.coach;
+return `<div class="student-pick" role="tablist" aria-label="Élève">${C.students.map((s) => { const un = (C.threads[s.id] || []).filter((m) => m.author === 'student' && !m.read_at).length; return `<button role="tab" aria-selected="${C.stu === s.id}" class="${C.stu === s.id ? 'on' : ''}" data-act="pick-stu" data-id="${s.id}">${esc(s.nickname)}${un && S.screen === 'cmessages' ? '<span class="dot-new"></span>' : ''}</button>`; }).join('')}</div>`;
+}
+function viewCoachActivite() {
+const C = S.coach;
+return `<div class="screen">${brand(false)}
+<div class="head"><span class="kicker">Espace coach</span><h1>Activité</h1></div>
+<div class="seg" role="tablist"><button role="tab" class="${C.act === 'remarques' ? 'on' : ''}" data-act="seg" data-v="remarques">Remarques</button><button role="tab" class="${C.act === 'seances' ? 'on' : ''}" data-act="seg" data-v="seances">Séances</button></div>
+${C.act === 'remarques'
+? (C.remarks.length ? C.remarks.map((r) => `<div class="card tight"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-14 c-soft">${esc(r.body_text)}</span></div>`).join('') : '<div class="card"><p class="empty">Aucune remarque pour l’instant.</p></div>')
+: (C.sessions.length ? C.sessions.map((r) => `<div class="card tight"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-13 c-muted pre" style="line-height:1.5">${esc(r.detail)}</span></div>`).join('') : '<div class="card"><p class="empty">Aucune séance notée pour l’instant.</p></div>')}
+</div>`;
+}
+function viewCoachEleves() {
+const C = S.coach; const d = C.detail;
+const stu = C.students.find((s) => s.id === C.stu);
+return `<div class="screen">
+<div class="head"><span class="kicker">Espace coach</span><h1>Élèves</h1></div>
+${studentPick()}
+${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
+<div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}</span></span>${d.prog ? `<span class="tag ${d.prog.status === 'published' ? 'todo' : 'done'}">${d.prog.status === 'published' ? 'Publié' : 'Brouillon'}</span>` : ''}</div>
+<span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
+${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
+<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
+</div>`;
+}
+function viewCoachMessages() {
+const C = S.coach; const stu = C.students.find((s) => s.id === C.stu);
+const th = C.threads[C.stu] || [];
+return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
+<div class="head"><span class="kicker">Espace coach</span><h1>Messages</h1></div>
+${studentPick()}
+<div class="chat">${th.length ? th.map((m) => `<div class="bubble-wrap ${m.author === 'coach' ? 'me' : 'them'} ${m.author === 'auto' ? 'auto' : ''}"><span class="bubble-meta">${m.author === 'student' ? esc(stu ? stu.nickname : '') + ' · ' : (m.author === 'auto' ? 'Auto · ' : '')}${dateFr(m.created_at, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${timeFr(m.created_at)}</span><span class="bubble">${esc(m.body)}</span></div>`).join('') : `<p class="empty">Aucun message avec ${esc(stu ? stu.nickname : 'cet élève')} pour l’instant.</p>`}<span id="chat-end"></span></div>
+</div>
+<form class="composer" data-form="cmsg"><label class="sr-only" for="cmsg-in">Répondre</label><input id="cmsg-in" class="input" name="body" autocomplete="off" placeholder="Répondre à ${esc(stu ? stu.nickname : '')}…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
+}
+/* ---------- données coach ---------- */
+async function loadCoach() {
+const C = S.coach;
+const [stus, rems, sess, msgs] = await Promise.all([
+q(sb.from('students').select('id,nickname,first_name,effort_scale').order('nickname')),
+q(sb.from('v_coach_remarks').select('*').order('created_at', { ascending: false }).limit(30), true).catch(() => []),
+q(sb.from('v_coach_sessions').select('*').order('last_activity', { ascending: false }).limit(20), true).catch(() => []),
+q(sb.from('messages').select('id,student_id,author,body,created_at,read_at').order('created_at', { ascending: true }).limit(1000), true).catch(() => [])
+]);
+C.students = stus || []; C.remarks = rems || []; C.sessions = sess || [];
+C.threads = {}; (msgs || []).forEach((m) => (C.threads[m.student_id] = C.threads[m.student_id] || []).push(m));
+if (!C.stu && C.students[0]) C.stu = C.students[0].id;
+}
+async function loadCoachDetail() {
+const C = S.coach; const id = C.stu; if (!id) return;
+C.detail = null; render();
+const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
+const since = new Date(Date.now() - 7 * 864e5);
+const [summary, records, logs] = await Promise.all([
+prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
+q(sb.from('v_records').select('exercise,best_load,best_reps').eq('student_id', id).order('best_load', { ascending: false }).limit(6), true).catch(() => []),
+q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => [])
+]);
+const ws = (logs || []).map((l) => num(l.fasting_weight)).filter((v) => v != null);
+if (C.stu !== id) return;
+C.detail = { prog, summary: summary || [], records: records || [], avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
+render();
+}
+async function markRead() {
+const C = S.coach; const th = C.threads[C.stu] || [];
+if (!th.some((m) => m.author === 'student' && !m.read_at)) return;
+const now = new Date().toISOString();
+await q(sb.from('messages').update({ read_at: now }).eq('student_id', C.stu).eq('author', 'student').is('read_at', null), true).catch(() => null);
+th.forEach((m) => { if (m.author === 'student' && !m.read_at) m.read_at = now; });
+}
+/* ---------- actions séance ---------- */
+async function ensureDoneSession(sess) {
+if (S.done[sess.id]) return S.done[sess.id];
+const id = await q(sb.rpc('start_session', { p_planned_session: sess.id }));
+const ds = { id, planned_session_id: sess.id, performed_at: new Date().toISOString(), duration_s: null, tonnage_kg: null, final_note: null };
+S.done[sess.id] = ds; S.sets[id] = S.sets[id] || []; S.remarks[id] = S.remarks[id] || [];
+return ds;
+}
+async function startSession(id) {
+const sess = sessById(id); if (!sess) return;
+try {
+const ds = await ensureDoneSession(sess);
+const firstTodo = sess.ex.findIndex((e) => e.sets.some((s) => !s.doneRow));
+S.run = { psId: sess.id, dsId: ds.id, start: Date.now(), fin: {} };
+store.set('lac_run', S.run);
+S.selEx = firstTodo < 0 ? 0 : firstTodo; S.bilan = null; S.screen = 'seance';
+keepAwake(true); unlockAudio(); render(); startTicker(); window.scrollTo(0, 0);
+} catch (e) { /* toast déjà affiché */ }
+}
+function readSetInputs(key) {
+const el = document.querySelector(`[data-set="${CSS.escape(key)}"]`);
+if (!el) return S.vals[key] || {};
+const v = { kg: el.querySelector('[data-v="kg"]').value.trim(), reps: el.querySelector('[data-v="reps"]').value.trim(), eff: el.querySelector('[data-v="eff"]').value };
+S.vals[key] = v; return v;
+}
+function findSet(sess, key) { for (const e of sess.ex) { const i = e.sets.findIndex((s) => s.key === key); if (i >= 0) return { e, s: e.sets[i], i }; } return null; }
+async function saveSet(sess, e, s, i, v, silent) {
+const info = setInfo(sess, e, s, i);
+const kg = num(v.kg) != null ? num(v.kg) : (info.imposed != null ? info.imposed : (info.last ? num(info.last.load_kg) : null));
+const reps = num(v.reps) != null ? Math.round(num(v.reps)) : (info.last && info.last.reps != null ? info.last.reps : (num(firstInt(s.line && s.line.reps)) || null));
+if (reps == null) { if (!silent) toast('Indique le nombre de répétitions.', true); return false; }
+const ds = await ensureDoneSession(sess);
+const row = { done_session_id: ds.id, planned_line_id: s.line ? s.line.id : null, exercise: e.name, set_number: s.sn, load_kg: kg, reps, effort: v.eff ? String(v.eff).replace('.', ',') : null };
+const saved = await q(sb.from('done_sets').insert(row).select('id,done_session_id,planned_line_id,exercise,set_number,load_kg,reps,effort,failed,logged_at').single());
+S.sets[ds.id].push(saved); s.doneRow = saved;
+S.vals[s.key] = { kg: kg == null ? '' : fmt(kg), reps: String(reps), eff: saved.effort || '' };
+return true;
+}
+async function toggleSet(key) {
+const sess = sessById(S.run ? S.run.psId : S.selSession); if (!sess) return;
+const f = findSet(sess, key); if (!f || S.busy[key]) return;
+const v = readSetInputs(key);
+S.busy[key] = true; render();
+try {
+if (f.s.doneRow) {
+await q(sb.from('done_sets').delete().eq('id', f.s.doneRow.id));
+const ds = S.done[sess.id];
+S.sets[ds.id] = S.sets[ds.id].filter((x) => x.id !== f.s.doneRow.id);
+f.s.doneRow = null;
+if (f.s.extra) f.e.sets.splice(f.i, 1);
+} else {
+const ok = await saveSet(sess, f.e, f.s, f.i, v);
+if (ok) startRest(f.e);
+}
+} catch (e) { /* toast déjà affiché */ }
+S.busy[key] = false; render();
+}
+async function updateDoneSet(key) {
+const sess = sessById(S.run ? S.run.psId : S.selSession); if (!sess) return;
+const f = findSet(sess, key); if (!f || !f.s.doneRow) return;
+const v = readSetInputs(key);
+const patch = { load_kg: num(v.kg), reps: num(v.reps) == null ? f.s.doneRow.reps : Math.round(num(v.reps)), effort: v.eff ? String(v.eff) : null };
+try { const r = await q(sb.from('done_sets').update(patch).eq('id', f.s.doneRow.id).select('*').single()); Object.assign(f.s.doneRow, r); toast('Série mise à jour'); } catch (e) { /* toast */ }
+}
+async function asPlanned() {
+const sess = sessById(S.run.psId); const e = sess.ex[S.selEx];
+let missing = 0;
+for (let i = 0; i < e.sets.length; i++) {
+const s = e.sets[i]; if (s.doneRow) continue;
+const v = readSetInputs(s.key);
+try { const ok = await saveSet(sess, e, s, i, v, true); if (!ok) missing++; } catch (err) { break; }
+}
+if (missing) { toast(`${missing} série${missing > 1 ? 's' : ''} sans répétitions : complète-les.`, true); render(); return; }
+finishEx();
+}
+function finishEx() {
+const sess = sessById(S.run.psId);
+S.run.fin = S.run.fin || {}; S.run.fin[S.selEx] = true; store.set('lac_run', S.run);
+const nx = sess.ex.find((x, i) => !S.run.fin[i] && i > S.selEx) || sess.ex.find((x, i) => !S.run.fin[i]);
+if (nx) S.selEx = nx.idx;
+S.rest = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function saveRemark(idx, body) {
+const sess = sessById(S.run.psId); const e = sess.ex[idx];
+const ds = await ensureDoneSession(sess);
+const list = S.remarks[ds.id] || (S.remarks[ds.id] = []);
+const ex = list.find((r) => norm(r.exercise) === norm(e.name));
+const txt = body.trim();
+try {
+if (ex && !txt) { await q(sb.from('remarks').delete().eq('id', ex.id)); S.remarks[ds.id] = list.filter((r) => r !== ex); delete S.drafts[sess.id + '#' + idx]; return; }
+if (!txt) return;
+const pain = PAIN_RX.test(txt);
+if (ex) { await q(sb.from('remarks').update({ body: txt, is_pain: pain }).eq('id', ex.id)); ex.body = txt; ex.is_pain = pain; }
+else { const r = await q(sb.from('remarks').insert({ done_session_id: ds.id, exercise: e.name, body: txt, is_pain: pain }).select('*').single()); list.push(r); }
+delete S.drafts[sess.id + '#' + idx];
+toast(pain ? 'Remarque envoyée à Lucas (douleur signalée)' : 'Remarque envoyée à Lucas');
+} catch (err) { /* toast */ }
+}
+async function endSession() {
+const sess = sessById(S.run.psId); const ds = S.done[sess.id];
+const k = sessStats(sess);
+if (!k.done && !confirm('Aucune série notée. Terminer quand même la séance ?')) return;
+const duration = Math.round((Date.now() - S.run.start) / 1000);
+const rows = S.sets[ds.id] || [];
+const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0), 0);
+try { await q(sb.from('done_sessions').update({ duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }).eq('id', ds.id)); ds.duration_s = duration; ds.tonnage_kg = tonnage; } catch (e) { return; }
+const rems = S.remarks[ds.id] || [];
+S.bilan = {
+name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '',
+quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
+recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
+};
+S.run = null; S.rest = null; store.del('lac_run'); stopTicker(); keepAwake(false);
+render(); window.scrollTo(0, 0);
+}
+/* ---------- minuteur de repos & chrono ---------- */
+let ticker = null, audioCtx = null, wakeLock = null;
+function startRest(e) { const total = parseRest(e.rest); S.rest = { end: Date.now() + total * 1000, total, ex: e.name, rang: false }; render(); }
+function startTicker() { if (!ticker) ticker = setInterval(updateTicker, 250); }
+function stopTicker() { clearInterval(ticker); ticker = null; }
+function updateTicker() {
+if (S.run) document.querySelectorAll('[data-chrono]').forEach((el) => { el.textContent = clock((Date.now() - S.run.start) / 1000); });
+if (S.rest) {
+const left = (S.rest.end - Date.now()) / 1000;
+const t = document.getElementById('rest-t'), l = document.getElementById('rest-l'), bar = document.getElementById('rest-bar');
+if (left <= 0 && !S.rest.rang) { S.rest.rang = true; ring(); }
+if (t) {
+t.textContent = left > 0 ? clock(Math.ceil(left)) : '+' + clock(-left);
+l.textContent = left > 0 ? 'Repos · ' + S.rest.ex : 'C’est reparti !';
+bar.classList.toggle('over', left <= 0);
+}
+if (left < -90) { S.rest = null; render(); }
+}
+}
+function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; } }
+function ring() {
+try { if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 400]); } catch (e) { /* vibreur indisponible */ }
+if (!audioCtx) return;
+[0, .35, .7].forEach((d) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); const t0 = audioCtx.currentTime + d; g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.35, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + .25); o.start(t0); o.stop(t0 + .3); });
+}
+async function keepAwake(on) {
+try {
+if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+} catch (e) { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.run) { keepAwake(true); updateTicker(); } });
+/* ---------- événements ---------- */
+const ACT = {
+async go(el) {
+const to = el.dataset.to;
+if (to === 'seance' && S.bilan && S.screen !== 'seance') S.bilan = null;
+S.screen = to;
+if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
+if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
+render(); window.scrollTo(0, 0);
+},
+'open-session'(el) { S.selSession = el.dataset.id; S.bilan = null; if (S.run && S.run.psId !== el.dataset.id) { /* séance en cours conservée */ } S.screen = 'seance'; S.warmOpen = false; if (S.run && S.run.psId === el.dataset.id) S.selEx = S.selEx || 0; render(); window.scrollTo(0, 0); },
+start(el) {
+if (S.run && S.run.psId !== el.dataset.id) { if (!confirm('Une autre séance est en cours. La remplacer par celle-ci ?')) return; S.run = null; store.del('lac_run'); }
+if (S.run && S.run.psId === el.dataset.id) { render(); return; }
+startSession(el.dataset.id);
+},
+warm() { S.warmOpen = !S.warmOpen; render(); },
+'pick-ex'(el) { S.selEx = parseInt(el.dataset.i, 10); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+'toggle-set'(el) { unlockAudio(); toggleSet(el.closest('[data-set]').dataset.set); },
+'as-planned'() { asPlanned(); },
+'finish-ex'() { finishEx(); },
+'reopen-ex'() { delete S.run.fin[S.selEx]; store.set('lac_run', S.run); render(); },
+end() { endSession(); },
+'rest-add'() { if (S.rest) { S.rest.end = Math.max(S.rest.end, Date.now()) + 30000; S.rest.rang = false; updateTicker(); } },
+'rest-skip'() { S.rest = null; render(); },
+async 'save-final'() {
+const b = S.bilan; const note = (document.getElementById('final-note') || {}).value || '';
+if (note.trim()) { try { await q(sb.from('done_sessions').update({ final_note: note.trim() }).eq('id', b.dsId)); toast('Envoyé à Lucas'); } catch (e) { return; } }
+S.bilan = null; S.screen = 'accueil'; const nx = nextSession(); S.selSession = nx ? nx.id : S.selSession; render(); window.scrollTo(0, 0);
+},
+async logout() { if (S.run && !confirm('Une séance est en cours. Te déconnecter quand même ?')) return; store.del('lac_run'); await sb.auth.signOut(); resetState(); render(); },
+async forgot() {
+const email = (document.querySelector('[name="email"]') || {}).value || '';
+const err = document.getElementById('login-err');
+if (!email.includes('@')) { err.textContent = 'Écris d’abord ton e-mail ci-dessus, puis touche « Mot de passe oublié ? ».'; return; }
+const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+err.textContent = ''; toast(error ? 'Envoi impossible pour le moment.' : 'E-mail envoyé : ouvre le lien reçu pour choisir un nouveau mot de passe.', !!error);
+},
+seg(el) { S.coach.act = el.dataset.v; render(); },
+async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else { render(); await markRead(); render(); } }
+};
+$app.addEventListener('click', (ev) => {
+const el = ev.target.closest('[data-act]');
+if (!el || !$app.contains(el)) return;
+const fn = ACT[el.dataset.act];
+if (fn) { ev.preventDefault(); fn(el, ev); }
+});
+$app.addEventListener('change', (ev) => {
+const t = ev.target;
+if (t.matches('[data-v]')) {
+const set = t.closest('[data-set]'); const key = set.dataset.set;
+readSetInputs(key);
+const sess = sessById(S.run ? S.run.psId : S.selSession); const f = sess && findSet(sess, key);
+if (f && f.s.doneRow) updateDoneSet(key);
+} else if (t.matches('[data-remark]')) {
+saveRemark(parseInt(t.dataset.remark, 10), t.value);
+} else if (t.matches('[data-log]')) {
+saveLog(t.dataset.day);
+}
+});
+$app.addEventListener('input', (ev) => {
+const t = ev.target;
+if (t.matches('.set-input[data-v]')) { const set = t.closest('[data-set]'); if (set) readSetInputs(set.dataset.set); }
+else if (t.matches('[data-remark]') && S.run) S.drafts[S.run.psId + '#' + t.dataset.remark] = t.value;
+});
+async function saveLog(day) {
+const w = document.querySelector(`[data-log="w"][data-day="${day}"]`).value;
+const s = document.querySelector(`[data-log="s"][data-day="${day}"]`).value;
+const row = { student_id: S.me.id, log_date: day, fasting_weight: num(w), steps: num(s) == null ? null : Math.round(num(s)) };
+try { await q(sb.from('daily_logs').upsert(row, { onConflict: 'student_id,log_date' })); S.logs[day] = row; toast('Enregistré'); render(); } catch (e) { /* toast */ }
+}
+$app.addEventListener('submit', async (ev) => {
+ev.preventDefault();
+const f = ev.target; const kind = f.dataset.form;
+const val = (n) => (f.querySelector(`[name="${n}"]`) || {}).value || '';
+if (kind === 'login') {
+const err = document.getElementById('login-err'); err.textContent = '';
+const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; btn.textContent = 'Connexion…';
+const { data, error } = await sb.auth.signInWithPassword({ email: val('email').trim(), password: val('password') });
+if (error) { btn.disabled = false; btn.textContent = 'Se connecter'; err.textContent = /invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect.' : 'Connexion impossible pour le moment, réessaie.'; return; }
+S.user = data.user; await afterLogin();
+} else if (kind === 'newpass' || kind === 'chpass') {
+const err = document.getElementById(kind === 'newpass' ? 'np-err' : 'cp-err');
+if (val('p1').length < 8) { err.textContent = 'Au moins 8 caractères.'; return; }
+if (val('p1') !== val('p2')) { err.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+const { error } = await sb.auth.updateUser({ password: val('p1') });
+if (error) { err.textContent = 'Impossible de changer le mot de passe : ' + (error.message || 'réessaie.'); return; }
+toast('Mot de passe enregistré');
+if (kind === 'newpass') { S.recovery = false; history.replaceState(null, '', location.pathname); await afterLogin(); } else { f.reset(); err.textContent = ''; }
+} else if (kind === 'msg') {
+const body = val('body').trim(); if (!body) return;
+try { const m = await q(sb.from('messages').insert({ student_id: S.me.id, author: 'student', body }).select('id,author,body,created_at').single()); S.messages.push(m); render(); const i = document.getElementById('msg-in'); if (i) i.focus(); } catch (e) { /* toast */ }
+} else if (kind === 'cmsg') {
+const body = val('body').trim(); const C = S.coach; if (!body || !C.stu) return;
+try { const m = await q(sb.from('messages').insert({ student_id: C.stu, author: 'coach', body }).select('*').single()); (C.threads[C.stu] = C.threads[C.stu] || []).push(m); render(); const i = document.getElementById('cmsg-in'); if (i) i.focus(); } catch (e) { /* toast */ }
+} else if (kind === 'coachmsg') {
+const d = S.coach.detail; if (!d || !d.prog) return;
+try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
+}
+});
+/* ---------- démarrage ---------- */
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+boot();
+})();

@@ -1,0 +1,17 @@
+{
+  "name": "Lucas Amardeil Coaching",
+  "short_name": "LA Coaching",
+  "description": "Ton programme, tes séances et tes progrès avec Lucas Amardeil.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#120E24",
+  "theme_color": "#120E24",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
