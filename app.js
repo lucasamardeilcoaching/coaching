@@ -76,7 +76,7 @@ selSession: null, selEx: 0, run: null, warmOpen: false, busy: {},
 records: [], best: [], messages: [], logs: {},
 rest: null, bilan: null, recovery: false, drafts: {},
 photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null,
-coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null }
+coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null, ed: null }
 };
 /* ---------- authentification ---------- */
 sb.auth.onAuthStateChange((event, session) => {
@@ -375,11 +375,12 @@ return { label: (now[0] && now[0].week_label) || '', rows: rows.slice(0, 3) };
 function render() {
 if (S.recovery) { $app.innerHTML = viewNewPassword(); return; }
 if (S.loading && S.user) { $app.innerHTML = '<div class="boot"><div class="spinner" role="status" aria-label="Chargement"></div></div>'; return; }
-if (!S.user) { $app.innerHTML = viewLogin(); return; }
+if (!S.user) { $app.classList.remove('coach'); $app.innerHTML = viewLogin(); return; }
 let html = '';
 if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
+$app.classList.toggle('coach', S.role === 'coach');
 $app.innerHTML = html + (S.lightbox ? viewLightbox() : '');
 afterRender();
 }
@@ -620,8 +621,9 @@ let body = '';
 if (S.screen === 'eleves') body = viewCoachEleves();
 else if (S.screen === 'cmessages') body = viewCoachMessages();
 else if (S.screen === 'compte') body = viewCompte();
+else if (S.screen === 'programmes') body = viewEditor();
 else body = viewCoachActivite();
-return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
+return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
 }
 function studentPick() {
 const C = S.coach;
@@ -662,6 +664,228 @@ ${studentPick()}
 </div>
 <form class="composer" data-form="cmsg"><label class="sr-only" for="cmsg-in">Répondre</label><input id="cmsg-in" class="input" name="body" autocomplete="off" placeholder="Répondre à ${esc(stu ? stu.nickname : '')}…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
 }
+/* ---------- éditeur de programmes (coach) ---------- */
+const LINE_COLS = [
+['exercise', 'Exercice', 'text', 'Nom de l’exercice'],
+['set_type', 'Type de série', 'text', ''],
+['sets', 'Séries', 'num', ''],
+['reps', 'Reps', 'text', ''],
+['effort_target', 'Effort', 'text', ''],
+['rest', 'Repos', 'text', ''],
+['imposed_load', 'Charge', 'text', ''],
+['tempo', 'Tempo', 'text', ''],
+['variant', 'Variante', 'text', ''],
+['ramp', 'Montée', 'text', ''],
+['video_url', 'Vidéo (lien)', 'text', '']
+];
+const nextLabel = (lbl) => { const m = String(lbl || '').match(/^(.*?)(\d+)(\D*)$/); return m ? m[1] + (parseInt(m[2], 10) + 1) + m[3] : (lbl ? lbl + ' (2)' : 'W1'); };
+const warmToText = (w) => {
+if (!w) return '';
+try {
+const v = typeof w === 'string' ? JSON.parse(w) : w;
+const items = Array.isArray(v) ? v : (v.items || []);
+return items.map((it) => Array.isArray(it) ? (it[1] ? it[0] + ' — ' + it[1] : it[0]) : ((it.name || it.exercise || '') + ((it.dose || it.reps) ? ' — ' + (it.dose || it.reps) : ''))).join('\n');
+} catch (e) { return ''; }
+};
+const textToWarm = (txt) => {
+const items = String(txt || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+const m = l.match(/^(.*?)\s+[—–-]\s+(.*)$/) || l.match(/^(.*?)\s*:\s+(.*)$/);
+return m ? [m[1].trim(), m[2].trim()] : [l, ''];
+});
+return items.length ? items : null;
+};
+function edSaved(ok) {
+const el = document.getElementById('ed-status');
+if (el) { el.textContent = ok ? 'Enregistré ✓' : 'Erreur d’enregistrement'; el.className = 't-13 ' + (ok ? 'c-green' : 'c-red'); }
+}
+async function loadEditor(pid) {
+const C = S.coach; const stu = C.stu; if (!stu) return;
+const keep = C.ed && C.ed.stu === stu ? C.ed : null;
+C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
+render();
+try {
+const progs = await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,published_at').eq('student_id', stu).order('week_order', { ascending: false }));
+if (C.stu !== stu) return;
+C.ed.progs = progs || [];
+if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) C.ed.pid = C.ed.progs[0] ? C.ed.progs[0].id : null;
+await loadEditorWeek();
+} catch (e) { /* toast */ }
+render();
+}
+async function loadEditorWeek() {
+const ed = S.coach.ed; if (!ed || !ed.pid) { if (ed) ed.sessions = []; return; }
+const pid = ed.pid;
+const ss = await q(sb.from('planned_sessions').select('id,program_id,name,position,warmup').eq('program_id', pid).order('position'));
+const ids = ss.map((s) => s.id);
+const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('session_id', ids).order('position')) : [];
+const done = ids.length ? await q(sb.from('done_sessions').select('planned_session_id').in('planned_session_id', ids), true).catch(() => []) : [];
+if (ed.pid !== pid) return;
+ed.sessions = ss.sort((a, b) => a.position - b.position).map((s) => ({ ...s, done: done.some((d) => d.planned_session_id === s.id), lines: lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position) }));
+}
+function viewEditor() {
+const C = S.coach; const ed = C.ed; const stu = C.students.find((s) => s.id === C.stu);
+const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${studentPick()}`;
+if (!stu) return `<div class="screen">${head}</div>`;
+if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
+const p = ed.progs.find((x) => x.id === ed.pid);
+const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span><span class="tag ${w.status === 'published' ? 'todo' : 'done'}">${w.status === 'published' ? 'Publié' : 'Brouillon'}</span></button>`).join('')}</div>`;
+const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button>` : ''}</div>`;
+if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
+const pub = p.status === 'published';
+return `<div class="screen ed">
+${head}
+<div class="ed-top">${weeks}${toolbar}</div>
+<div class="card ed-weekcard">
+<div class="row between" style="flex-wrap:wrap;gap:10px">
+<label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
+<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore'}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la quand elle est prête.'}</span></span>
+<span id="ed-status" class="t-13 c-muted" role="status"></span>
+${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier la semaine</button>`}
+${!pub ? `<button class="link-btn c-red" data-act="ed-del-week">Supprimer ce brouillon</button>` : ''}
+</div>
+<label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(p.coach_message || '')}</textarea></label>
+</div>
+${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length)).join('')}
+<button class="btn outline" data-act="ed-add-sess">+ Ajouter une séance</button>
+</div>`;
+}
+function viewEdSession(s, si, n) {
+const cell = (l, [f, , type, ph]) => `<td><input class="ed-in ${f === 'exercise' ? 'ed-ex' : ''}" ${type === 'num' ? 'inputmode="numeric"' : ''} data-ed="line" data-id="${l.id}" data-f="${f}" value="${esc(l[f] == null ? '' : l[f])}" placeholder="${esc(ph)}" aria-label="${esc(f)}"></td>`;
+return `<div class="card ed-sess">
+<div class="row between" style="gap:10px;flex-wrap:wrap">
+<span class="num-badge">${si + 1}</span>
+<input class="input grow ed-sname" data-ed="sess" data-id="${s.id}" data-f="name" value="${esc(s.name)}" aria-label="Nom de la séance">
+${s.done ? '<span class="tag done">Déjà faite</span>' : ''}
+<span class="row" style="gap:4px">
+<button class="icon-btn" data-act="ed-move-sess" data-id="${s.id}" data-d="-1" ${si === 0 ? 'disabled' : ''} aria-label="Monter la séance">↑</button>
+<button class="icon-btn" data-act="ed-move-sess" data-id="${s.id}" data-d="1" ${si === n - 1 ? 'disabled' : ''} aria-label="Descendre la séance">↓</button>
+<button class="icon-btn" data-act="ed-del-sess" data-id="${s.id}" aria-label="Supprimer la séance">✕</button>
+</span>
+</div>
+<label class="field">Échauffement <span class="t-12 c-muted" style="font-weight:400">— un exercice par ligne, ex. « Rotation int/ext — 3 × 10 »</span><textarea class="textarea" rows="${Math.max(2, warmToText(s.warmup).split('\n').length)}" data-ed="sess" data-id="${s.id}" data-f="warmup">${esc(warmToText(s.warmup))}</textarea></label>
+<div class="ed-table-wrap"><table class="ed-table">
+<thead><tr>${LINE_COLS.map((c) => `<th>${c[1]}</th>`).join('')}<th title="Exercice de force (compte pour les records)">Force</th><th></th></tr></thead>
+<tbody>${s.lines.map((l, li) => `<tr>${LINE_COLS.map((c) => cell(l, c)).join('')}
+<td style="text-align:center"><input type="checkbox" data-ed="line" data-id="${l.id}" data-f="is_strength" ${l.is_strength ? 'checked' : ''} aria-label="Exercice de force"></td>
+<td class="ed-acts"><button data-act="ed-move-line" data-id="${l.id}" data-d="-1" ${li === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-act="ed-move-line" data-id="${l.id}" data-d="1" ${li === s.lines.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button><button data-act="ed-dup-line" data-id="${l.id}" aria-label="Dupliquer la ligne">⧉</button><button data-act="ed-del-line" data-id="${l.id}" aria-label="Supprimer la ligne">✕</button></td></tr>`).join('')}</tbody>
+</table></div>
+<button class="btn dark small" data-act="ed-add-line" data-id="${s.id}" style="align-self:flex-start">+ Ajouter une ligne</button>
+</div>`;
+}
+const edSess = (id) => S.coach.ed.sessions.find((s) => s.id === id);
+const edLine = (id) => { for (const s of S.coach.ed.sessions) { const l = s.lines.find((x) => x.id === id); if (l) return { s, l }; } return null; };
+async function edField(el) {
+const ed = S.coach.ed; if (!ed) return;
+const kind = el.dataset.ed, id = el.dataset.id, f = el.dataset.f;
+let v = el.type === 'checkbox' ? el.checked : el.value.trim();
+if (f === 'sets') v = v === '' ? null : (parseInt(v, 10) || null);
+else if (f === 'warmup') v = textToWarm(v);
+else if (typeof v === 'string' && v === '' && f !== 'exercise' && f !== 'name' && f !== 'week_label') v = null;
+if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce champ ne peut pas être vide.', true); return; }
+const table = kind === 'line' ? 'planned_lines' : (kind === 'sess' ? 'planned_sessions' : 'programs');
+try {
+await q(sb.from(table).update({ [f]: v }).eq('id', id));
+if (kind === 'line') { const x = edLine(id); if (x) x.l[f] = v; }
+else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
+else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label') render(); }
+edSaved(true);
+} catch (e) { edSaved(false); }
+}
+async function edRenumber(rows, table) {
+const upd = [];
+rows.forEach((r, i) => { if (r.position !== i + 1) { r.position = i + 1; upd.push(q(sb.from(table).update({ position: i + 1 }).eq('id', r.id))); } });
+await Promise.all(upd);
+}
+function lineCopy(l, sessionId, pos) {
+const o = { session_id: sessionId, position: pos };
+['exercise', 'set_type', 'variant', 'ramp', 'tempo', 'sets', 'reps', 'effort_target', 'rest', 'imposed_load', 'video_url', 'is_strength'].forEach((k) => { o[k] = l[k] == null ? (k === 'is_strength' ? false : null) : l[k]; });
+return o;
+}
+async function edCreateWeek(copy) {
+const C = S.coach; const ed = C.ed; const src = ed.progs.find((x) => x.id === ed.pid);
+const maxOrder = ed.progs.reduce((a, p) => Math.max(a, p.week_order || 0), 0);
+const proposal = nextLabel(ed.progs[0] ? ed.progs[0].week_label : '');
+const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
+if (!label) return;
+if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
+try {
+const prog = await q(sb.from('programs').insert({ student_id: C.stu, week_label: label, week_order: maxOrder + 1, status: 'draft' }).select('id,week_label,week_order,status,coach_message,published_at').single());
+if (copy && src) {
+for (const s of ed.sessions) {
+const ns = await q(sb.from('planned_sessions').insert({ program_id: prog.id, name: s.name, position: s.position, warmup: s.warmup }).select('id').single());
+if (s.lines.length) await q(sb.from('planned_lines').insert(s.lines.map((l) => lineCopy(l, ns.id, l.position))));
+}
+}
+toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
+await loadEditor(prog.id);
+} catch (e) { await loadEditor(); }
+}
+const ED_ACT = {
+async 'ed-pick'(el) { S.coach.ed.pid = el.dataset.id; S.coach.ed.sessions = null; render(); await loadEditorWeek(); render(); },
+'ed-new'() { edCreateWeek(true); },
+'ed-new-empty'() { edCreateWeek(false); },
+async 'ed-publish'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
+const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
+if (!confirm(`Publier la semaine ${p.week_label} ? ${stu.nickname || 'L’élève'} la verra tout de suite dans son app.`)) return;
+try { const now = new Date().toISOString(); await q(sb.from('programs').update({ status: 'published', published_at: now }).eq('id', p.id)); p.status = 'published'; p.published_at = now; toast('Semaine publiée'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+},
+async 'ed-unpublish'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
+if (!confirm(`Repasser ${p.week_label} en brouillon ? L’élève ne la verra plus jusqu’à ce que tu la republies.`)) return;
+try { await q(sb.from('programs').update({ status: 'draft' }).eq('id', p.id)); p.status = 'draft'; toast('Semaine repassée en brouillon'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+},
+async 'ed-del-week'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
+if (p.status === 'published') return;
+if (ed.sessions.some((s) => s.done)) { toast('Des séances de cette semaine ont déjà été faites : elle ne peut pas être supprimée.', true); return; }
+if (!confirm(`Supprimer définitivement le brouillon ${p.week_label} et toutes ses séances ?`)) return;
+try { await q(sb.from('programs').delete().eq('id', p.id)); ed.pid = null; toast('Brouillon supprimé'); await loadEditor(); } catch (e) { /* toast */ }
+},
+async 'ed-add-sess'() {
+const ed = S.coach.ed;
+const name = (prompt('Nom de la séance :', 'Séance ' + (ed.sessions.length + 1)) || '').trim(); if (!name) return;
+try {
+const s = await q(sb.from('planned_sessions').insert({ program_id: ed.pid, name, position: ed.sessions.length + 1 }).select('id,program_id,name,position,warmup').single());
+const l = await q(sb.from('planned_lines').insert({ session_id: s.id, position: 1, exercise: 'Nouvel exercice', sets: 1 }).select('*').single());
+ed.sessions.push({ ...s, done: false, lines: [l] }); render();
+} catch (e) { /* toast */ }
+},
+async 'ed-del-sess'(el) {
+const ed = S.coach.ed; const s = edSess(el.dataset.id);
+const msg = s.done ? `« ${s.name} » a déjà été faite par l’élève. La supprimer la retirera de son programme (ses séries notées restent dans ses records). Continuer ?` : `Supprimer la séance « ${s.name} » et ses ${s.lines.length} lignes ?`;
+if (!confirm(msg)) return;
+try { await q(sb.from('planned_sessions').delete().eq('id', s.id)); ed.sessions = ed.sessions.filter((x) => x !== s); await edRenumber(ed.sessions, 'planned_sessions'); render(); toast('Séance supprimée'); } catch (e) { /* toast */ }
+},
+async 'ed-move-sess'(el) {
+const ed = S.coach.ed; const i = ed.sessions.findIndex((x) => x.id === el.dataset.id); const j = i + parseInt(el.dataset.d, 10);
+if (j < 0 || j >= ed.sessions.length) return;
+[ed.sessions[i], ed.sessions[j]] = [ed.sessions[j], ed.sessions[i]];
+try { await edRenumber(ed.sessions, 'planned_sessions'); } catch (e) { /* toast */ }
+render();
+},
+async 'ed-add-line'(el) {
+const s = edSess(el.dataset.id); const last = s.lines[s.lines.length - 1];
+try { const l = await q(sb.from('planned_lines').insert({ session_id: s.id, position: s.lines.length + 1, exercise: 'Nouvel exercice', sets: 1, rest: last ? last.rest : null }).select('*').single()); s.lines.push(l); render(); const ins = document.querySelectorAll(`[data-id="${l.id}"][data-f="exercise"]`); if (ins[0]) { ins[0].focus(); ins[0].select(); } } catch (e) { /* toast */ }
+},
+async 'ed-dup-line'(el) {
+const { s, l } = edLine(el.dataset.id); const i = s.lines.indexOf(l);
+try { const n = await q(sb.from('planned_lines').insert(lineCopy(l, s.id, i + 2)).select('*').single()); s.lines.splice(i + 1, 0, n); await edRenumber(s.lines, 'planned_lines'); render(); } catch (e) { /* toast */ }
+},
+async 'ed-del-line'(el) {
+const { s, l } = edLine(el.dataset.id);
+if (s.lines.length === 1) { toast('Une séance doit garder au moins une ligne : supprime plutôt la séance.', true); return; }
+if (!confirm(`Supprimer la ligne « ${l.exercise}${l.set_type ? ' · ' + l.set_type : ''} » ?`)) return;
+try { await q(sb.from('planned_lines').delete().eq('id', l.id)); s.lines = s.lines.filter((x) => x !== l); await edRenumber(s.lines, 'planned_lines'); render(); } catch (e) { /* toast */ }
+},
+async 'ed-move-line'(el) {
+const { s, l } = edLine(el.dataset.id); const i = s.lines.indexOf(l); const j = i + parseInt(el.dataset.d, 10);
+if (j < 0 || j >= s.lines.length) return;
+[s.lines[i], s.lines[j]] = [s.lines[j], s.lines[i]];
+try { await edRenumber(s.lines, 'planned_lines'); } catch (e) { /* toast */ }
+render();
+}
+};
 /* ---------- données coach ---------- */
 async function loadCoach() {
 const C = S.coach;
@@ -855,6 +1079,7 @@ if (to === 'seance' && S.bilan && S.screen !== 'seance') S.bilan = null;
 S.screen = to;
 if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); await signPhotos(S.photos.filter((r) => r.week_start === curWeek())); }
 if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
+if (S.role === 'coach' && to === 'programmes' && (!S.coach.ed || S.coach.ed.stu !== S.coach.stu)) loadEditor();
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
 },
@@ -908,7 +1133,8 @@ const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo
 err.textContent = ''; toast(error ? 'Envoi impossible pour le moment.' : 'E-mail envoyé : ouvre le lien reçu pour choisir un nouveau mot de passe.', !!error);
 },
 seg(el) { S.coach.act = el.dataset.v; render(); },
-async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else { render(); await markRead(); render(); } }
+async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else if (S.screen === 'programmes') loadEditor(); else { render(); await markRead(); render(); } },
+...ED_ACT
 };
 $app.addEventListener('click', (ev) => {
 const el = ev.target.closest('[data-act]');
@@ -918,7 +1144,9 @@ if (fn) { ev.preventDefault(); fn(el, ev); }
 });
 $app.addEventListener('change', (ev) => {
 const t = ev.target;
-if (t.matches('[data-v]')) {
+if (t.matches('[data-ed]')) {
+edField(t);
+} else if (t.matches('[data-v]')) {
 const set = t.closest('[data-set]'); const key = set.dataset.set;
 readSetInputs(key);
 const sess = sessById(S.run ? S.run.psId : S.selSession); const f = sess && findSet(sess, key);
