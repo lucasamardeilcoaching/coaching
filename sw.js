@@ -1,4 +1,4 @@
-const CACHE = 'lac-v2';
+const CACHE = 'lac-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', (e) => {
 e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
 const url = new URL(e.request.url);
 if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
 e.respondWith(
-fetch(e.request)
+fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
 .then((res) => {
 const copy = res.clone();
 caches.open(CACHE).then((c) => c.put(e.request, copy));

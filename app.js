@@ -3,6 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
+const APP_VERSION = '1er décembre · 22 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -740,6 +741,7 @@ return `<div class="screen">${brand(false)}
 <button class="btn primary" type="submit">Enregistrer</button>
 </form>
 ${S.role === 'coach' ? `<div class="card"><h2>Progression des charges</h2><p class="empty" style="margin:0">Dans l’éditeur, la charge proposée augmente de ce pas quand l’élève a fait le haut de la fourchette sur toutes ses séries, sans échec et sans dépasser l’effort prévu. Sinon, elle reste identique.</p><label class="field">Pas de progression<select class="input" data-step="1">${[1, 1.25, 2, 2.5, 5].map((v) => `<option value="${v}" ${Number(S.coach.me && S.coach.me.load_step) === v ? 'selected' : ''}>${fmt(v)} kg</option>`).join('')}</select></label></div>` : ''}
+<p class="t-12 c-muted" style="text-align:center;margin:0">Version de l’app : ${APP_VERSION}</p>
 <div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
 <button class="btn dark" data-act="logout">Se déconnecter</button>
 </div>`;
@@ -1769,6 +1771,10 @@ try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || n
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.lightbox) { S.lightbox = null; render(); } });
 /* ---------- démarrage ---------- */
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+const hadSw = !!navigator.serviceWorker.controller;
+navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSw && !S.run && !window.__swReloaded) { window.__swReloaded = true; location.reload(); } });
+}
 boot();
 })();
