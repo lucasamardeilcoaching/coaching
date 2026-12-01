@@ -710,7 +710,7 @@ const LINE_COLS = [
 ['tempo', 'Tempo', 'text', ''],
 ['variant', 'Variante', 'text', ''],
 ['ramp', 'Montée', 'text', ''],
-['video_url', 'Vidéo (lien)', 'text', '']
+['video_url', 'Vidéo', 'text', 'lien']
 ];
 const nextLabel = (lbl) => { const m = String(lbl || '').match(/^(.*?)(\d+)(\D*)$/); return m ? m[1] + (parseInt(m[2], 10) + 1) + m[3] : (lbl ? lbl + ' (2)' : 'W1'); };
 const warmToText = (w) => {
@@ -784,7 +784,7 @@ ${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length)).join('')}
 </div>`;
 }
 function viewEdSession(s, si, n) {
-const cell = (l, [f, , type, ph]) => `<td><input class="ed-in ${f === 'exercise' ? 'ed-ex' : ''}" ${type === 'num' ? 'inputmode="numeric"' : ''} data-ed="line" data-id="${l.id}" data-f="${f}" value="${esc(l[f] == null ? '' : l[f])}" placeholder="${esc(ph)}" aria-label="${esc(f)}"></td>`;
+const cell = (l, [f, , type, ph]) => ED_CHOICES[f] ? `<td>${edSelect(l, f)}</td>` : `<td><input class="ed-in ${f === 'exercise' ? 'ed-ex' : ''}" ${type === 'num' ? 'inputmode="numeric"' : ''} data-ed="line" data-id="${l.id}" data-f="${f}" value="${esc(l[f] == null ? '' : l[f])}" placeholder="${esc(ph)}" aria-label="${esc(f)}"></td>`;
 return `<div class="card ed-sess">
 <div class="row between" style="gap:10px;flex-wrap:wrap">
 <span class="num-badge">${si + 1}</span>
@@ -806,11 +806,27 @@ ${s.done ? '<span class="tag done">Déjà faite</span>' : ''}
 <button class="btn dark small" data-act="ed-add-line" data-id="${s.id}" style="align-self:flex-start">+ Ajouter une ligne</button>
 </div>`;
 }
+const ED_CHOICES = {
+sets: { list: ['1', '2', '3', '4', '5'], other: false },
+reps: { list: ['3-5', '5-7', '6-8', '7-9', '8-10', '9-11', '10-12', '11-13', '10-15', '12-15', '15-20'], other: true, ask: 'Répétitions (ex. 4-6, 8, AMRAP) :' },
+rest: { list: ['1 min', '2 min', '2-3 min', '3-4 min', '3-5 min'], other: true, ask: 'Repos (ex. 90 s, 4 min) :' },
+tempo: { list: ['3-1-X-0'], other: true, ask: 'Tempo (ex. 2-0-1-0) :' }
+};
+function edSelect(l, f) {
+const c = ED_CHOICES[f]; const cur = l[f] == null ? '' : String(l[f]);
+const opts = c.list.slice(); if (cur && !opts.includes(cur)) opts.push(cur);
+return `<select class="ed-in ed-sel" data-ed="line" data-id="${l.id}" data-f="${f}" aria-label="${esc(f)}"><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}${c.other ? '<option value="__other">Autre…</option>' : ''}</select>`;
+}
 const edSess = (id) => S.coach.ed.sessions.find((s) => s.id === id);
 const edLine = (id) => { for (const s of S.coach.ed.sessions) { const l = s.lines.find((x) => x.id === id); if (l) return { s, l }; } return null; };
 async function edField(el) {
 const ed = S.coach.ed; if (!ed) return;
 const kind = el.dataset.ed, id = el.dataset.id, f = el.dataset.f;
+if (el.tagName === 'SELECT' && el.value === '__other') {
+const x = edLine(id); const typed = prompt(ED_CHOICES[f].ask, x && x.l[f] ? x.l[f] : '');
+if (typed == null || !typed.trim()) { render(); return; }
+const o = document.createElement('option'); o.value = typed.trim(); el.appendChild(o); el.value = typed.trim();
+}
 let v = el.type === 'checkbox' ? el.checked : el.value.trim();
 if (f === 'sets') v = v === '' ? null : (parseInt(v, 10) || null);
 else if (f === 'warmup') v = textToWarm(v);
@@ -819,7 +835,7 @@ if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce 
 const table = kind === 'line' ? 'planned_lines' : (kind === 'sess' ? 'planned_sessions' : 'programs');
 try {
 await q(sb.from(table).update({ [f]: v }).eq('id', id));
-if (kind === 'line') { const x = edLine(id); if (x) x.l[f] = v; }
+if (kind === 'line') { const x = edLine(id); if (x) x.l[f] = v; if (el.tagName === 'SELECT') render(); }
 else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
 else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label') render(); }
 edSaved(true);
