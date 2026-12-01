@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '1er décembre · 23 h 40';
+const APP_VERSION = '1er décembre · 23 h 55';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -414,7 +414,7 @@ if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
-$app.innerHTML = html + (S.lightbox ? viewLightbox() : '');
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '');
 afterRender();
 }
 function afterRender() {
@@ -793,7 +793,7 @@ ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinn
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
-<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
 ${viewOneRmCoach(d, stu)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
@@ -1004,7 +1004,7 @@ const pids = progs.map((p) => p.id);
 const ss = pids.length ? await q(sb.from('planned_sessions').select('id,program_id,name,position').in('program_id', pids)) : [];
 const sids = ss.map((s) => s.id);
 const lines = sids.length ? await q(sb.from('planned_lines').select('*').in('session_id', sids)) : [];
-const dss = sids.length ? await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg,final_note').in('planned_session_id', sids)) : [];
+const dss = sids.length ? await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg,final_note,readiness').in('planned_session_id', sids)) : [];
 const dids = dss.map((d) => d.id);
 const sets = dids.length ? await q(sb.from('done_sets').select('*').in('done_session_id', dids)) : [];
 const rems = dids.length ? await q(sb.from('remarks').select('*').in('done_session_id', dids)) : [];
@@ -1040,10 +1040,10 @@ done.filter((x) => !used.has(x.id)).forEach((x) => out.push(csvRow([p.week_label
 if (ds && ds.final_note) out.push(csvRow([p.week_label, s.name, dayFr(ds.performed_at), '', 'Mot de fin de séance', '', '', '', '', '', '', '', '', ds.final_note]));
 });
 });
-out.push('', csvRow(['BILAN PAR SÉANCE']), csvRow(['Semaine', 'Séance', 'Faite le', 'Durée (min)', 'Tonnage total (kg)', 'Séries notées']));
+out.push('', csvRow(['BILAN PAR SÉANCE']), csvRow(['Semaine', 'Séance', 'Faite le', 'État de forme (1-10)', 'Durée (min)', 'Tonnage total (kg)', 'Séries notées']));
 ordered.forEach((p) => ss.filter((s) => s.program_id === p.id).sort((a, b) => a.position - b.position).forEach((s) => {
 const ds = dss.find((d) => d.planned_session_id === s.id);
-out.push(csvRow([p.week_label, s.name, ds ? dayFr(ds.performed_at) : 'Pas faite', ds && ds.duration_s ? Math.round(ds.duration_s / 60) : '', ds && ds.tonnage_kg != null ? Number(ds.tonnage_kg) : '', ds ? sets.filter((x) => x.done_session_id === ds.id).length : 0]));
+out.push(csvRow([p.week_label, s.name, ds ? dayFr(ds.performed_at) : 'Pas faite', ds && ds.readiness ? ds.readiness : '', ds && ds.duration_s ? Math.round(ds.duration_s / 60) : '', ds && ds.tonnage_kg != null ? Number(ds.tonnage_kg) : '', ds ? sets.filter((x) => x.done_session_id === ds.id).length : 0]));
 }));
 const orm = await q(sb.from('one_rm').select('*').eq('student_id', stuId).order('exercise').order('tested_on'), true).catch(() => []);
 out.push('', csvRow(['1RM TESTÉS']), csvRow(['Exercice', 'Date du test', '1RM (kg)', 'Note']));
@@ -1180,7 +1180,7 @@ const ids = C.students.map((s) => s.id);
 if (!ids.length) { C.todo = { since, items: [] }; return; }
 const [pains, dss, photos, progs] = await Promise.all([
 q(sb.from('remarks').select('id,done_session_id,exercise,body,created_at').eq('is_pain', true).gte('created_at', since).order('created_at', { ascending: false }), true).catch(() => []),
-q(sb.from('done_sessions').select('id,student_id,planned_session_id,performed_at,duration_s,tonnage_kg').gte('performed_at', since).order('performed_at', { ascending: false }), true).catch(() => []),
+q(sb.from('done_sessions').select('id,student_id,planned_session_id,performed_at,duration_s,tonnage_kg,readiness').gte('performed_at', since).order('performed_at', { ascending: false }), true).catch(() => []),
 q(sb.from('photo_checks').select('student_id,week_start,taken_at').gte('taken_at', since), true).catch(() => []),
 q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,status,publish_at').in('student_id', ids).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => [])
 ]);
@@ -1196,7 +1196,7 @@ const nick = (id) => (C.students.find((s) => s.id === id) || {}).nickname || '';
 const items = [];
 (pains || []).forEach((r) => items.push({ type: 'pain', stu: dsStu[r.done_session_id], at: r.created_at, title: `Douleur signalée · ${r.exercise}`, text: r.body, go: 'eleves' }));
 Object.entries(C.threads).forEach(([sid, th]) => { const un = th.filter((m) => m.author === 'student' && !m.read_at); if (un.length) items.push({ type: 'msg', stu: sid, at: un[un.length - 1].created_at, title: `${un.length} message${un.length > 1 ? 's' : ''} non lu${un.length > 1 ? 's' : ''}`, text: un[un.length - 1].body, go: 'cmessages' }); });
-(dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
+(dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${d.readiness ? formTxt(d.readiness) + ' · ' : ''}${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
 const ph = {}; (photos || []).forEach((r) => { const k = r.student_id + '|' + r.week_start; ph[k] = ph[k] || { stu: r.student_id, week: r.week_start, n: 0, at: r.taken_at }; ph[k].n++; if (r.taken_at > ph[k].at) ph[k].at = r.taken_at; });
 Object.values(ph).forEach((x) => items.push({ type: 'photo', stu: x.stu, at: x.at, title: `Bilan photo reçu · ${x.n}/6`, text: weekLabel(x.week), go: 'eleves' }));
 C.students.forEach((s) => {
@@ -1470,10 +1470,11 @@ const ds = { id, planned_session_id: sess.id, performed_at: new Date().toISOStri
 S.done[sess.id] = ds; S.sets[id] = S.sets[id] || []; S.remarks[id] = S.remarks[id] || [];
 return ds;
 }
-async function startSession(id) {
+async function startSession(id, form) {
 const sess = sessById(id); if (!sess) return;
 try {
 const ds = await ensureDoneSession(sess);
+if (form) { ds.readiness = form; q(sb.from('done_sessions').update({ readiness: form }).eq('id', ds.id), true).catch(() => null); }
 const firstTodo = sess.ex.findIndex((e) => e.sets.some((s) => !s.doneRow));
 S.run = { psId: sess.id, dsId: ds.id, start: Date.now(), fin: {} };
 store.set('lac_run', S.run);
@@ -1481,6 +1482,17 @@ S.selEx = firstTodo < 0 ? 0 : firstTodo; S.bilan = null; S.screen = 'seance';
 keepAwake(true); unlockAudio(); render(); startTicker(); window.scrollTo(0, 0);
 } catch (e) { /* toast déjà affiché */ }
 }
+function viewFormAsk() {
+const sess = sessById(S.formAsk) || {};
+return `<div class="form-ask" role="dialog" aria-modal="true" aria-label="État de forme"><div class="form-card">
+<span class="kicker">Avant de commencer · ${esc(sess.name || '')}</span>
+<h2>Comment tu te sens aujourd’hui ?</h2>
+<span class="t-13 c-muted">Ton état de forme, de 1 (épuisé) à 10 (au top).</span>
+<div class="form-grid">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button class="form-n" data-act="form-pick" data-v="${n}" style="--h:${Math.round((n - 1) * 13)}">${n}</button>`).join('')}</div>
+<div class="row between"><button class="link-btn" data-act="form-close">Annuler</button><button class="link-btn c-muted" data-act="form-pick" data-v="">Passer</button></div>
+</div></div>`;
+}
+const formTxt = (v) => (v ? `Forme ${v}/10` : '');
 function readSetInputs(key) {
 const el = document.querySelector(`[data-set="${CSS.escape(key)}"]`);
 if (!el) return S.vals[key] || {};
@@ -1643,8 +1655,11 @@ render(); window.scrollTo(0, 0);
 start(el) {
 if (S.run && S.run.psId !== el.dataset.id) { if (!confirm('Une autre séance est en cours. La remplacer par celle-ci ?')) return; S.run = null; store.del('lac_run'); }
 if (S.run && S.run.psId === el.dataset.id) { render(); return; }
+if (!S.done[el.dataset.id]) { S.formAsk = el.dataset.id; render(); return; }
 startSession(el.dataset.id);
 },
+'form-pick'(el) { const id = S.formAsk; S.formAsk = null; render(); if (id) startSession(id, el.dataset.v ? parseInt(el.dataset.v, 10) : null); },
+'form-close'() { S.formAsk = null; render(); },
 warm() { S.warmOpen = !S.warmOpen; render(); },
 'pick-ex'(el) { S.selEx = parseInt(el.dataset.i, 10); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
 'toggle-set'(el) { unlockAudio(); toggleSet(el.closest('[data-set]').dataset.set); },
@@ -1782,7 +1797,7 @@ const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
 }
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.lightbox) { S.lightbox = null; render(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk)) { S.lightbox = null; S.formAsk = null; render(); } });
 /* ---------- démarrage ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
 const hadSw = !!navigator.serviceWorker.controller;

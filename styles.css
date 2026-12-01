@@ -278,3 +278,9 @@ select.set-input{text-align-last:center}
 .rc-bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#7A68C8,#B8A6FF)}
 .rc-row strong{font-family:'Space Grotesk',sans-serif;font-size:12px;white-space:nowrap}
 .blk{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;border:1px solid rgba(184,166,255,.45);background:rgba(184,166,255,.12);color:#B8A6FF;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:none;vertical-align:1px;white-space:nowrap}
+.form-ask{position:fixed;inset:0;z-index:70;background:rgba(8,6,18,.78);display:flex;align-items:flex-end;justify-content:center;padding:0 0 var(--safe-b)}
+.form-card{width:100%;max-width:480px;background:#1D1838;border:1px solid rgba(184,166,255,.25);border-radius:24px 24px 0 0;padding:22px 18px 18px;display:flex;flex-direction:column;gap:10px}
+.form-card h2{font-size:21px;margin:0}
+.form-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:6px 0 4px}
+.form-n{height:52px;border:none;border-radius:14px;font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;color:#120E24;background:hsl(calc(var(--h) * 1deg),62%,72%);cursor:pointer}
+.form-n:active{transform:scale(.95)}
