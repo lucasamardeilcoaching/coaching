@@ -565,7 +565,8 @@ return `<div class="rest-bar" id="rest-bar" role="timer" aria-live="off"><span c
 }
 function viewBilan() {
 const b = S.bilan;
-const best = b.best || [];
+const ex = b.exTon || [];
+const max = Math.max(1, ...ex.map((x) => x.ton));
 return `<div class="screen">
 <div class="recap" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
 <img class="recap-bg" src="recap-bg.jpg" alt="">
@@ -573,15 +574,14 @@ return `<div class="screen">
 <div class="recap-in">
 <div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
 <div class="recap-grow"></div>
-<span class="recap-kicker">Séance terminée · ${esc(dateFr(b.at || Date.now(), { weekday: 'long', day: '2-digit', month: 'long' }))}</span>
+<span class="recap-kicker">Séance terminée</span>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-stats">
 <div><span>Durée</span><strong>${clock(b.duration)}</strong></div>
-<div><span>Kilos soulevés</span><strong>${fmt(Math.round(b.tonnage), 0)} kg</strong></div>
+<div><span>Tonnage</span><strong>${fmt(Math.round(b.tonnage), 0)} kg</strong></div>
 <div><span>Séries</span><strong>${b.done}/${b.total}</strong></div>
-<div><span>Exercices</span><strong>${b.recap.length}</strong></div>
 </div>
-${best.length ? `<div class="recap-best">${best.map((x) => `<div><span>${esc(x.name)}</span><strong>${fmt(x.load)} kg × ${x.reps}</strong></div>`).join('')}</div>` : ''}
+${ex.length ? `<div class="recap-chart"><span class="recap-chart-t">Tonnage par exercice</span>${ex.map((x, i) => `<div class="rc-row"><span class="rc-name">${esc(x.name)}</span><span class="rc-bar"><i style="width:${Math.max(4, Math.round(x.ton / max * 100))}%;${i ? '' : 'background:var(--green)'}"></i></span><strong>${fmt(Math.round(x.ton), 0)} kg</strong></div>`).join('')}</div>` : ''}
 <p class="recap-quote">${esc(b.quote)}</p>
 </div>
 </div>
@@ -591,13 +591,9 @@ ${best.length ? `<div class="recap-best">${best.map((x) => `<div><span>${esc(x.n
 <button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
 </div>`;
 }
-function bestSets(sess) {
-return sess.ex.map((e) => {
-const rows = e.sets.map((s) => s.doneRow).filter((r) => r && num(r.load_kg) > 0 && r.reps);
-if (!rows.length) return null;
-rows.sort((a, b) => (num(b.load_kg) - num(a.load_kg)) || (b.reps - a.reps));
-return { name: e.name, load: num(rows[0].load_kg), reps: rows[0].reps };
-}).filter(Boolean).sort((a, b) => b.load - a.load).slice(0, 2);
+function exTonnage(sess) {
+return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.doneRow ? (num(s.doneRow.load_kg) || 0) * (s.doneRow.reps || 0) : 0), 0) }))
+.filter((x) => x.ton > 0).sort((a, b) => b.ton - a.ton).slice(0, 5);
 }
 let recapBgImg = null;
 function loadRecapBg() {
@@ -605,16 +601,16 @@ if (recapBgImg) return Promise.resolve(recapBgImg);
 return new Promise((res) => { const i = new Image(); i.onload = () => { recapBgImg = i; res(i); }; i.onerror = () => res(null); i.src = 'recap-bg.jpg'; });
 }
 async function drawRecap() {
-const b = S.bilan; const W = 1080, H = 1920;
+const b = S.bilan; const W = 1080, H = 1920, M = 72;
 const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
 try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
-x.fillStyle = '#120E24'; x.fillRect(0, 0, W, H);
+x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
-if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.08, w, h); }
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
-g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.4, 'rgba(18,14,36,0)'); g.addColorStop(0.56, 'rgba(18,14,36,.55)'); g.addColorStop(0.7, 'rgba(11,9,24,.94)'); g.addColorStop(1, 'rgba(11,9,24,1)');
+g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.32, 'rgba(18,14,36,0)'); g.addColorStop(0.47, 'rgba(18,14,36,.6)'); g.addColorStop(0.6, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,1)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
-const L = 96, lx = 72, ly = 84;
+const L = 96, lx = M, ly = 84;
 const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
 x.fillStyle = lg; x.beginPath(); x.roundRect(lx, ly, L, L, L * 27 / 120); x.fill();
 x.save(); x.translate(lx + L / 2, ly + L / 2); x.scale(L / 120 * 0.72, L / 120 * 0.72); x.translate(-60, -60);
@@ -622,34 +618,47 @@ const R = (X, Y, w2, h2, rr, col) => { x.fillStyle = col; x.beginPath(); x.round
 R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40, 53, 4, 14, 2], [76, 53, 4, 14, 2], [83, 31, 11, 58, 5.5], [97, 43, 8, 34, 4]].forEach((a) => R(...a, '#F4F2FB'));
 x.restore();
 x.textBaseline = 'alphabetic';
-x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '8px'; x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
-x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '14px'; x.fillText('COACHING', lx + L + 28, ly + 84);
-if ('letterSpacing' in x) x.letterSpacing = '0px';
-const best = b.best || []; let y = H - 120;
-x.fillStyle = '#C9C3E3'; x.font = 'italic 500 34px Inter, sans-serif';
-const quoteLines = wrapText(x, b.quote, W - 144); for (let i = quoteLines.length - 1; i >= 0; i--) { x.fillText(quoteLines[i], 72, y); y -= 48; }
-y -= 40;
-for (let i = best.length - 1; i >= 0; i--) {
-x.fillStyle = 'rgba(29,24,56,.78)'; x.beginPath(); x.roundRect(72, y - 62, W - 144, 84, 22); x.fill();
-x.fillStyle = '#D9D3F2'; x.font = '500 34px Inter, sans-serif'; x.fillText(clip(x, best[i].name, 560), 104, y - 8);
-x.fillStyle = '#9FE3BC'; x.font = '700 38px "Space Grotesk", Inter, sans-serif'; const t = `${fmt(best[i].load)} kg × ${best[i].reps}`; x.fillText(t, W - 104 - x.measureText(t).width, y - 8);
-y -= 100;
+const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
+x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
+x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; sp('14px'); x.fillText('COACHING', lx + L + 28, ly + 84);
+sp('0px');
+let y = H - 110;
+x.fillStyle = '#C9C3E3'; x.font = 'italic 500 32px Inter, sans-serif';
+const ql = wrapText(x, b.quote, W - 2 * M).slice(0, 2); for (let i = ql.length - 1; i >= 0; i--) { x.fillText(ql[i], M, y); y -= 46; }
+y -= 34;
+const ex = b.exTon || [];
+if (ex.length) {
+const max = Math.max(1, ...ex.map((e) => e.ton)); const rowH = 66; const boxH = 84 + ex.length * rowH + 16;
+const top = y - boxH;
+x.fillStyle = 'rgba(29,24,56,.82)'; x.beginPath(); x.roundRect(M, top, W - 2 * M, boxH, 30); x.fill();
+x.fillStyle = '#A9A3C4'; x.font = '600 28px Inter, sans-serif'; x.fillText('Tonnage par exercice', M + 36, top + 56);
+const nameW = 300, valW = 170, barX = M + 36 + nameW + 16, barW = W - 2 * M - 72 - nameW - 16 - valW - 16;
+ex.forEach((e, i) => {
+const ry = top + 84 + i * rowH;
+x.fillStyle = '#D9D3F2'; x.font = '500 30px Inter, sans-serif'; x.fillText(clip(x, e.name, nameW), M + 36, ry + 40);
+x.fillStyle = 'rgba(184,166,255,.16)'; x.beginPath(); x.roundRect(barX, ry + 14, barW, 32, 16); x.fill();
+const bw = Math.max(32, barW * e.ton / max);
+const bg = x.createLinearGradient(barX, 0, barX + bw, 0);
+if (i === 0) { bg.addColorStop(0, '#6FCF9B'); bg.addColorStop(1, '#9FE3BC'); } else { bg.addColorStop(0, '#7A68C8'); bg.addColorStop(1, '#B8A6FF'); }
+x.fillStyle = bg; x.beginPath(); x.roundRect(barX, ry + 14, bw, 32, 16); x.fill();
+x.fillStyle = '#F4F2FB'; x.font = '700 32px "Space Grotesk", Inter, sans-serif'; const t = fmt(Math.round(e.ton), 0) + ' kg'; x.fillText(t, W - M - 36 - x.measureText(t).width, ry + 41);
+});
+y = top - 24;
 }
-y -= 20;
-const stats = [['Durée', clock(b.duration)], ['Kilos soulevés', fmt(Math.round(b.tonnage), 0) + ' kg'], ['Séries', b.done + '/' + b.total], ['Exercices', String(b.recap.length)]];
-const cw = (W - 144 - 24) / 2, ch = 124;
-for (let i = 3; i >= 0; i--) {
-const col = i % 2, row = Math.floor(i / 2); const bx = 72 + col * (cw + 24), by = y - (1 - row) * (ch + 24) - ch;
-x.fillStyle = i === 1 ? '#B8A6FF' : 'rgba(29,24,56,.85)'; x.beginPath(); x.roundRect(bx, by, cw, ch, 28); x.fill();
-x.fillStyle = i === 1 ? '#120E24' : '#A9A3C4'; x.font = '600 26px Inter, sans-serif'; x.fillText(stats[i][0], bx + 30, by + 44);
-x.fillStyle = i === 1 ? '#120E24' : '#F4F2FB'; x.font = '700 54px "Space Grotesk", Inter, sans-serif'; x.fillText(stats[i][1], bx + 30, by + 104);
-}
-y -= 2 * ch + 24 + 44;
+const stats = [['Durée', clock(b.duration)], ['Tonnage', fmt(Math.round(b.tonnage), 0) + ' kg'], ['Séries', b.done + '/' + b.total]];
+const gap = 20, cw = (W - 2 * M - 2 * gap) / 3, ch = 130, by = y - ch;
+stats.forEach((s, i) => {
+const bx = M + i * (cw + gap); const hi = i === 1;
+x.fillStyle = hi ? '#B8A6FF' : 'rgba(29,24,56,.88)'; x.beginPath(); x.roundRect(bx, by, cw, ch, 28); x.fill();
+x.fillStyle = hi ? '#120E24' : '#A9A3C4'; x.font = '600 26px Inter, sans-serif'; x.fillText(s[0], bx + 28, by + 46);
+x.fillStyle = hi ? '#120E24' : '#F4F2FB'; let fs = 50; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
+while (x.measureText(s[1]).width > cw - 56 && fs > 30) { fs -= 2; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`; }
+x.fillText(s[1], bx + 28, by + 104);
+});
+y = by - 40;
 x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif';
-const tl = wrapText(x, b.name, W - 144).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], 72, y); y -= 84; }
-x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '3px';
-x.fillText(('Séance terminée · ' + dateFr(b.at || Date.now(), { weekday: 'long', day: '2-digit', month: 'long' })).toUpperCase(), 72, y + 8);
-if ('letterSpacing' in x) x.letterSpacing = '0px';
+const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 84; }
+x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; sp('3px'); x.fillText('SÉANCE TERMINÉE', M, y + 8); sp('0px');
 return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function wrapText(x, txt, max) {
@@ -1574,7 +1583,7 @@ const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0),
 try { await q(sb.from('done_sessions').update({ duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }).eq('id', ds.id)); ds.duration_s = duration; ds.tonnage_kg = tonnage; } catch (e) { return; }
 const rems = S.remarks[ds.id] || [];
 S.bilan = {
-name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), best: bestSets(sess),
+name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
 quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
