@@ -73,7 +73,7 @@ sets: {},                  // done_session_id -> [done_sets]
 remarks: {},               // done_session_id -> [remarks]
 vals: {},                  // clé de série -> { kg, reps, eff }
 selSession: null, selEx: 0, run: null, warmOpen: false, busy: {},
-records: [], best: [], messages: [], logs: {},
+records: [], best: [], messages: [], logs: {}, oneRm: [],
 rest: null, bilan: null, recovery: false, drafts: {},
 photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null,
 coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null, ed: null }
@@ -84,7 +84,7 @@ if (event === 'PASSWORD_RECOVERY') { S.recovery = true; S.user = session && sess
 if (event === 'SIGNED_OUT') { resetState(); render(); }
 });
 function resetState() {
-Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {}, photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null });
+Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {}, oneRm: [], photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null });
 stopTicker();
 }
 async function boot() {
@@ -142,13 +142,14 @@ S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,coach_message,published_at').eq('student_id', S.me.id).eq('status', 'published').order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
 const progIds = progs.map((p) => p.id);
-const [pss, recs, best, msgs] = await Promise.all([
+const [pss, recs, best, msgs, orm] = await Promise.all([
 progIds.length ? q(sb.from('planned_sessions').select('id,name,position,warmup,program_id').in('program_id', progIds).order('position')) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps,best_e1rm,best_date').eq('student_id', S.me.id), true).catch(() => []),
 q(sb.from('v_exercise_best').select('week_label,week_order,exercise,best_load_kg,est_1rm_kg').eq('student_id', S.me.id).order('week_order', { ascending: false }).limit(400), true).catch(() => []),
-q(sb.from('messages').select('id,author,body,created_at').eq('student_id', S.me.id).order('created_at', { ascending: true }).limit(300), true).catch(() => [])
+q(sb.from('messages').select('id,author,body,created_at').eq('student_id', S.me.id).order('created_at', { ascending: true }).limit(300), true).catch(() => []),
+q(sb.from('one_rm').select('*').eq('student_id', S.me.id).order('tested_on', { ascending: false }), true).catch(() => [])
 ]);
-S.records = recs || []; S.best = best || []; S.messages = msgs || [];
+S.records = recs || []; S.best = best || []; S.messages = msgs || []; S.oneRm = orm || [];
 const psIds = pss.map((p) => p.id);
 const lines = psIds.length ? await q(sb.from('planned_lines').select('*').in('session_id', psIds)) : [];
 const dss = psIds.length ? await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg,final_note').in('planned_session_id', psIds)) : [];
@@ -318,6 +319,37 @@ return `<div class="lightbox" role="dialog" aria-modal="true" aria-label="${esc(
 </div>`;
 }
 function photoRows() { return S.role === 'coach' ? ((S.coach.detail && S.coach.detail.photos) || []) : S.photos; }
+/* ---------- 1RM testés ---------- */
+function oneRmGroups(rows) {
+const g = {};
+rows.forEach((r) => { const k = norm(r.exercise); (g[k] = g[k] || { name: r.exercise, tests: [] }).tests.push(r); });
+return Object.values(g).map((x) => { x.tests.sort((a, b) => String(b.tested_on).localeCompare(String(a.tested_on)) || String(b.created_at).localeCompare(String(a.created_at))); x.last = x.tests[0]; x.prev = x.tests[1] || null; return x; })
+.sort((a, b) => Number(b.last.load_kg) - Number(a.last.load_kg));
+}
+const dShort = (d) => dateFr(d + 'T12:00:00', { day: '2-digit', month: '2-digit', year: 'numeric' });
+function oneRmDelta(x) {
+if (!x.prev) return '';
+const dl = Number(x.last.load_kg) - Number(x.prev.load_kg);
+return `<span class="t-12 t-strong ${dl > 0 ? 'c-green' : (dl < 0 ? 'c-red' : 'c-muted')}">${dl > 0 ? '+' : ''}${fmt(dl)} kg</span>`;
+}
+function viewOneRmCoach(d, stu) {
+const groups = oneRmGroups(d.oneRm);
+return `<div class="card" style="gap:10px">
+<div class="row between"><h2>1RM testés</h2><span class="t-12 c-muted">${esc(stu.nickname)} les voit dans son onglet Progrès</span></div>
+<form data-form="onerm" class="orm-form" novalidate>
+<label class="field">Exercice<input class="input" name="exercise" list="orm-ex" autocomplete="off" required placeholder="Ex. Squat"></label>
+<label class="field">1RM (kg)<input class="input" name="load" inputmode="decimal" autocomplete="off" required placeholder="140"></label>
+<label class="field">Date du test<input class="input" name="date" type="date" value="${isoDay(new Date())}" required></label>
+<label class="field orm-note">Note (facultatif)<input class="input" name="note" autocomplete="off" placeholder="Ex. test en compétition, pause 1 s"></label>
+<button class="btn primary small" type="submit">Enregistrer le 1RM</button>
+<datalist id="orm-ex">${d.exNames.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+</form>
+${groups.length ? groups.map((x) => `<div class="orm-group">
+<div class="row between"><span class="col"><span class="t-15 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">dernier test le ${dShort(x.last.tested_on)}</span></span><span class="row" style="gap:10px">${oneRmDelta(x)}<span class="mid-num">${fmt(x.last.load_kg)} kg</span></span></div>
+<div class="orm-hist">${x.tests.map((r) => `<span class="orm-pill">${dShort(r.tested_on)} · <strong>${fmt(r.load_kg)} kg</strong>${r.note ? ' · ' + esc(r.note) : ''}<button data-act="orm-del" data-id="${r.id}" aria-label="Supprimer le test du ${dShort(r.tested_on)}">✕</button></span>`).join('')}</div>
+</div>`).join('') : '<p class="empty" style="margin:0">Aucun 1RM enregistré pour l’instant.</p>'}
+</div>`;
+}
 /* ---------- calculs élève ---------- */
 const sessById = (id) => S.sessions.find((s) => s.id === id);
 function sessStats(sess) {
@@ -556,6 +588,7 @@ lifts.sort((a, b) => b.now - a.now); lifts = lifts.slice(0, 8);
 }
 return `<div class="screen">
 <div class="head"><span class="kicker">Progression</span><h1 class="lg">Tes progrès</h1></div>
+${S.oneRm.length ? `<div class="card accent"><div class="row between" style="margin-bottom:6px"><h2>Tes 1RM testés</h2><span class="t-12 c-muted">notés par Lucas</span></div>${oneRmGroups(S.oneRm).map((x) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${dShort(x.last.tested_on)}${x.prev ? ' · avant : ' + fmt(x.prev.load_kg) + ' kg' : ''}${x.last.note ? ' · ' + esc(x.last.note) : ''}</span></span><span class="row" style="gap:10px">${oneRmDelta(x)}<span class="mid-num">${fmt(x.last.load_kg)} kg</span></span></div>`).join('')}</div>` : ''}
 <div class="card"><div class="row between" style="margin-bottom:6px"><h2>1RM estimés</h2><span class="t-12 c-muted">d’après ta meilleure série</span></div>
 ${orms.length ? orms.map((o) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(o.exercise)}</span><span class="t-12 c-muted">${fmt(o.best_load)} kg × ${o.best_reps}</span></span><span class="mid-num">${fmt(o.best_e1rm, 1)} kg</span></div>`).join('') : '<p class="empty">Note tes premières séries pour voir apparaître tes 1RM estimés.</p>'}
 </div>
@@ -651,6 +684,7 @@ ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinn
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+${viewOneRmCoach(d, stu)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
 }
@@ -870,6 +904,10 @@ ordered.forEach((p) => ss.filter((s) => s.program_id === p.id).sort((a, b) => a.
 const ds = dss.find((d) => d.planned_session_id === s.id);
 out.push(csvRow([p.week_label, s.name, ds ? dayFr(ds.performed_at) : 'Pas faite', ds && ds.duration_s ? Math.round(ds.duration_s / 60) : '', ds && ds.tonnage_kg != null ? Number(ds.tonnage_kg) : '', ds ? sets.filter((x) => x.done_session_id === ds.id).length : 0]));
 }));
+const orm = await q(sb.from('one_rm').select('*').eq('student_id', stuId).order('exercise').order('tested_on'), true).catch(() => []);
+out.push('', csvRow(['1RM TESTÉS']), csvRow(['Exercice', 'Date du test', '1RM (kg)', 'Note']));
+if (orm && orm.length) orm.forEach((r) => out.push(csvRow([r.exercise, dayFr(r.tested_on + 'T12:00:00'), Number(r.load_kg), r.note || ''])));
+else out.push(csvRow(['Aucun 1RM enregistré']));
 out.push('', csvRow(['POIDS À JEUN ET PAS']), csvRow(['Date', 'Poids à jeun (kg)', 'Pas']));
 if (logs.length) logs.forEach((r) => out.push(csvRow([dayFr(r.log_date + 'T12:00:00'), r.fasting_weight == null ? '' : Number(r.fasting_weight), r.steps == null ? '' : r.steps])));
 else out.push(csvRow(['Aucune donnée sur cette période']));
@@ -978,17 +1016,19 @@ const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
 const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
-const [summary, records, logs, photos] = await Promise.all([
+const [summary, records, logs, photos, orm, allRec] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps').eq('student_id', id).order('best_load', { ascending: false }).limit(6), true).catch(() => []),
 q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => []),
-q(sb.from('photo_checks').select('*').eq('student_id', id).order('week_start', { ascending: false }).limit(150), true).catch(() => [])
+q(sb.from('photo_checks').select('*').eq('student_id', id).order('week_start', { ascending: false }).limit(150), true).catch(() => []),
+q(sb.from('one_rm').select('*').eq('student_id', id).order('tested_on', { ascending: false }), true).catch(() => []),
+q(sb.from('v_records').select('exercise').eq('student_id', id), true).catch(() => [])
 ]);
 await signPhotos((photos || []).filter((r) => r.week_start === (photos[0] || {}).week_start));
 const ws = (logs || []).map((l) => num(l.fasting_weight)).filter((v) => v != null);
 if (C.stu !== id) return;
 C.photoWeek = null;
-C.detail = { prog, summary: summary || [], records: records || [], photos: photos || [], avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
+C.detail = { prog, summary: summary || [], records: records || [], photos: photos || [], oneRm: orm || [], exNames: [...new Set((allRec || []).map((r) => r.exercise).concat((orm || []).map((r) => r.exercise)))].sort((a, b) => a.localeCompare(b, 'fr')), avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
 render();
 }
 async function markRead() {
@@ -1207,6 +1247,11 @@ const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo
 err.textContent = ''; toast(error ? 'Envoi impossible pour le moment.' : 'E-mail envoyé : ouvre le lien reçu pour choisir un nouveau mot de passe.', !!error);
 },
 seg(el) { S.coach.act = el.dataset.v; render(); },
+async 'orm-del'(el) {
+const d = S.coach.detail; const r = d && d.oneRm.find((x) => x.id === el.dataset.id); if (!r) return;
+if (!confirm(`Supprimer le 1RM ${r.exercise} de ${fmt(r.load_kg)} kg du ${dShort(r.tested_on)} ?`)) return;
+try { await q(sb.from('one_rm').delete().eq('id', r.id)); d.oneRm = d.oneRm.filter((x) => x !== r); toast('1RM supprimé'); render(); } catch (e) { /* toast */ }
+},
 async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else if (S.screen === 'programmes') loadEditor(); else { render(); await markRead(); render(); } },
 ...ED_ACT
 };
@@ -1272,6 +1317,18 @@ try { const m = await q(sb.from('messages').insert({ student_id: S.me.id, author
 } else if (kind === 'cmsg') {
 const body = val('body').trim(); const C = S.coach; if (!body || !C.stu) return;
 try { const m = await q(sb.from('messages').insert({ student_id: C.stu, author: 'coach', body }).select('*').single()); (C.threads[C.stu] = C.threads[C.stu] || []).push(m); render(); const i = document.getElementById('cmsg-in'); if (i) i.focus(); } catch (e) { /* toast */ }
+} else if (kind === 'onerm') {
+const d = S.coach.detail; if (!d) return;
+const ex = val('exercise').trim(); const load = num(val('load')); const date = val('date');
+if (!ex) { toast('Indique l’exercice.', true); return; }
+if (load == null || load <= 0) { toast('Indique une charge valide en kg.', true); return; }
+if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Indique la date du test.', true); return; }
+const same = d.exNames.find((n) => norm(n) === norm(ex));
+try {
+const r = await q(sb.from('one_rm').insert({ student_id: S.coach.stu, exercise: same || ex, load_kg: load, tested_on: date, note: val('note').trim() || null }).select('*').single());
+d.oneRm.unshift(r); if (!same) d.exNames.push(ex);
+toast(`1RM enregistré : ${same || ex} ${fmt(load)} kg`); render();
+} catch (e) { /* toast */ }
 } else if (kind === 'coachmsg') {
 const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }

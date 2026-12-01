@@ -209,3 +209,19 @@ select.set-input{text-align-last:center}
 .app.coach .lightbox{max-width:900px}
 .app.coach .toast{left:calc(50% + 110px)}
 }
+/* ---------- 1RM testés ---------- */
+.orm-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;background:var(--card-2);border-radius:14px;padding:12px}
+.orm-form .orm-note{grid-column:1/-1}
+.orm-form button{grid-column:1/-1;width:100%}
+.orm-group{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.orm-hist{display:flex;flex-wrap:wrap;gap:6px}
+.orm-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);background:var(--card-2);border-radius:999px;padding:4px 4px 4px 10px}
+.orm-pill button{border:none;background:transparent;color:var(--muted);width:24px;height:24px;border-radius:12px;font-size:11px}
+.orm-pill button:hover{background:var(--field);color:var(--text)}
+@media (min-width:900px){
+.app.coach .orm-form{grid-template-columns:2fr 1fr 1fr 2fr auto}
+.app.coach .orm-form .orm-note{grid-column:auto}
+.app.coach .orm-form button{grid-column:auto;width:auto}
+}
+.mid-num,.orm-pill strong{white-space:nowrap}
+.list-row .row .t-12{white-space:nowrap}
