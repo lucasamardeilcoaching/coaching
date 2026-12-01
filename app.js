@@ -820,7 +820,7 @@ ${s.done ? '<span class="tag done">Déjà faite</span>' : ''}
 }
 const ED_CHOICES = {
 sets: { list: ['1', '2', '3', '4', '5'], other: false },
-reps: { list: ['3-5', '5-7', '6-8', '7-9', '8-10', '9-11', '10-12', '11-13', '10-15', '12-15', '15-20'], other: true, ask: 'Répétitions (ex. 4-6, 8, AMRAP) :' },
+reps: { list: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '3-5', '4-6', '5-7', '6-8', '7-9', '8-10', '9-11', '10-12', '11-13', '12-14', '13-15', '10-15', '12-15'], other: true, ask: 'Répétitions (ex. 4-6, 8, AMRAP) :' },
 rest: { list: ['1 min', '2 min', '2-3 min', '3-4 min', '3-5 min'], other: true, ask: 'Repos (ex. 90 s, 4 min) :' },
 tempo: { list: ['3-1-X-0'], other: true, ask: 'Tempo (ex. 2-0-1-0) :' }
 };
