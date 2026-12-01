@@ -226,3 +226,25 @@ select.set-input{text-align-last:center}
 .mid-num,.orm-pill strong{white-space:nowrap}
 .list-row .row .t-12{white-space:nowrap}
 .ed-sel{padding:0 2px 0 6px;cursor:pointer;-webkit-appearance:menulist;appearance:auto;font-size:13px}
+/* ---------- gain de temps coach ---------- */
+.todo{gap:6px}
+.todo-item{display:flex;align-items:flex-start;gap:12px;padding:10px 8px;border-radius:12px;border-top:1px solid var(--line)}
+.todo-item:hover{background:var(--card-2)}
+.todo-item.pain{background:rgba(255,154,162,.08)}
+.todo-ic{font-size:18px;line-height:1.2;width:24px;text-align:center;flex:none}
+.todo-txt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sched-row{flex-wrap:wrap;gap:10px;align-items:center;background:var(--card-2);border-radius:12px;padding:10px 12px}
+.ed-prev td{font-size:12px;color:var(--text-2);padding:0 6px 8px !important;line-height:1.5}
+.ed-sug{color:var(--lilac-soft);font-weight:600}
+.ed-sug.up{color:var(--green)}
+.ed-prev .link-btn{min-height:0;padding:0 4px;font-size:12px}
+.lib-table{min-width:760px}
+.lib-table th:nth-child(1){width:220px}.lib-table th:nth-child(2){width:120px}.lib-table th:nth-child(3){width:100px}.lib-table th:nth-child(4){width:100px}.lib-table th:nth-child(5){width:200px}.lib-table th:nth-child(6){width:50px}.lib-table th:nth-child(7){width:40px}
+.qr-composer{flex-wrap:wrap}
+.qr-row{display:flex;gap:6px;overflow-x:auto;width:100%;padding-bottom:2px}
+.qr-chip{display:inline-flex;align-items:center;flex:none;background:var(--card);border:1px solid var(--line);border-radius:999px}
+.qr-chip button{border:none;background:transparent;color:var(--text-2);font-size:12px;height:32px;padding:0 4px 0 12px;white-space:nowrap}
+.qr-chip .qr-x{padding:0 10px 0 4px;color:var(--muted)}
+.qr-add{flex:none;border:1px dashed var(--border-accent);background:transparent;color:var(--lilac-soft);font-size:12px;height:32px;border-radius:999px;padding:0 12px;white-space:nowrap}
+.app.coach .screen[style*="padding-bottom"]{padding-bottom:170px !important}
+.qr-composer .input{width:auto;flex:1;min-width:0}

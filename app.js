@@ -76,7 +76,7 @@ selSession: null, selEx: 0, run: null, warmOpen: false, busy: {},
 records: [], best: [], messages: [], logs: {}, oneRm: [],
 rest: null, bilan: null, recovery: false, drafts: {},
 photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null,
-coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null, ed: null }
+coach: { tab: 'activite', act: 'remarques', stu: null, students: [], remarks: [], sessions: [], threads: {}, detail: null, ed: null, me: null, lib: [], tpls: [], qr: [], todo: null, edTab: 'weeks' }
 };
 /* ---------- authentification ---------- */
 sb.auth.onAuthStateChange((event, session) => {
@@ -139,7 +139,7 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
-const progs = await q(sb.from('programs').select('id,week_label,week_order,coach_message,published_at').eq('student_id', S.me.id).eq('status', 'published').order('week_order', { ascending: false }).limit(2));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,coach_message,published_at').eq('student_id', S.me.id).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
 const progIds = progs.map((p) => p.id);
 const [pss, recs, best, msgs, orm] = await Promise.all([
@@ -642,6 +642,7 @@ return `<div class="screen">${brand(false)}
 <div class="err" id="cp-err" role="alert"></div>
 <button class="btn primary" type="submit">Enregistrer</button>
 </form>
+${S.role === 'coach' ? `<div class="card"><h2>Progression des charges</h2><p class="empty" style="margin:0">Dans l’éditeur, la charge proposée augmente de ce pas quand l’élève a fait le haut de la fourchette sur toutes ses séries, sans échec et sans dépasser l’effort prévu. Sinon, elle reste identique.</p><label class="field">Pas de progression<select class="input" data-step="1">${[1, 1.25, 2, 2.5, 5].map((v) => `<option value="${v}" ${Number(S.coach.me && S.coach.me.load_step) === v ? 'selected' : ''}>${fmt(v)} kg</option>`).join('')}</select></label></div>` : ''}
 <div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
 <button class="btn dark" data-act="logout">Se déconnecter</button>
 </div>`;
@@ -666,6 +667,7 @@ function viewCoachActivite() {
 const C = S.coach;
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Espace coach</span><h1>Activité</h1></div>
+${viewTodo()}
 <div class="seg" role="tablist"><button role="tab" class="${C.act === 'remarques' ? 'on' : ''}" data-act="seg" data-v="remarques">Remarques</button><button role="tab" class="${C.act === 'seances' ? 'on' : ''}" data-act="seg" data-v="seances">Séances</button></div>
 ${C.act === 'remarques'
 ? (C.remarks.length ? C.remarks.map((r) => `<div class="card tight"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-14 c-soft">${esc(r.body_text)}</span></div>`).join('') : '<div class="card"><p class="empty">Aucune remarque pour l’instant.</p></div>')
@@ -679,7 +681,7 @@ return `<div class="screen">
 <div class="head"><span class="kicker">Espace coach</span><h1>Élèves</h1></div>
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
-<div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}</span></span>${d.prog ? `<span class="tag ${d.prog.status === 'published' ? 'todo' : 'done'}">${d.prog.status === 'published' ? 'Publié' : 'Brouillon'}</span>` : ''}</div>
+<div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
@@ -696,7 +698,7 @@ return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
 ${studentPick()}
 <div class="chat">${th.length ? th.map((m) => `<div class="bubble-wrap ${m.author === 'coach' ? 'me' : 'them'} ${m.author === 'auto' ? 'auto' : ''}"><span class="bubble-meta">${m.author === 'student' ? esc(stu ? stu.nickname : '') + ' · ' : (m.author === 'auto' ? 'Auto · ' : '')}${dateFr(m.created_at, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${timeFr(m.created_at)}</span><span class="bubble">${esc(m.body)}</span></div>`).join('') : `<p class="empty">Aucun message avec ${esc(stu ? stu.nickname : 'cet élève')} pour l’instant.</p>`}<span id="chat-end"></span></div>
 </div>
-<form class="composer" data-form="cmsg"><label class="sr-only" for="cmsg-in">Répondre</label><input id="cmsg-in" class="input" name="body" autocomplete="off" placeholder="Répondre à ${esc(stu ? stu.nickname : '')}…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
+<form class="composer qr-composer" data-form="cmsg"><div class="qr-row">${(C.qr || []).map((r) => `<span class="qr-chip"><button type="button" data-act="qr-use" data-id="${r.id}" title="${esc(r.body)}">${esc(r.body.length > 42 ? r.body.slice(0, 40) + '…' : r.body)}</button><button type="button" class="qr-x" data-act="qr-del" data-id="${r.id}" aria-label="Supprimer cette réponse rapide">✕</button></span>`).join('')}<button type="button" class="qr-add" data-act="qr-save" title="Garder le texte écrit comme réponse rapide">☆ Garder ce texte</button></div><label class="sr-only" for="cmsg-in">Répondre</label><input id="cmsg-in" class="input" name="body" autocomplete="off" placeholder="Répondre à ${esc(stu ? stu.nickname : '')}…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
 }
 /* ---------- éditeur de programmes (coach) ---------- */
 const LINE_COLS = [
@@ -738,7 +740,7 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,published_at').eq('student_id', stu).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,published_at,publish_at').eq('student_id', stu).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
 C.ed.progs = progs || [];
 if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) C.ed.pid = C.ed.progs[0] ? C.ed.progs[0].id : null;
@@ -755,36 +757,45 @@ const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('sess
 const done = ids.length ? await q(sb.from('done_sessions').select('planned_session_id').in('planned_session_id', ids), true).catch(() => []) : [];
 if (ed.pid !== pid) return;
 ed.sessions = ss.sort((a, b) => a.position - b.position).map((s) => ({ ...s, done: done.some((d) => d.planned_session_id === s.id), lines: lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position) }));
+await loadPrevPerf().catch((e) => { console.error(e); ed.prev = null; });
 }
 function viewEditor() {
 const C = S.coach; const ed = C.ed; const stu = C.students.find((s) => s.id === C.stu);
-const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${studentPick()}`;
+const tabs = `<div class="seg" role="tablist" style="max-width:520px">${[['weeks', 'Semaines'], ['lib', 'Bibliothèque'], ['tpl', 'Modèles']].map(([k, l]) => `<button role="tab" class="${(C.edTab || 'weeks') === k ? 'on' : ''}" data-act="ed-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+if (C.edTab === 'lib') return `<div class="screen ed"><div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}${viewLibrary()}</div>`;
+if (C.edTab === 'tpl') return `<div class="screen ed"><div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}${viewTemplates()}</div>`;
+const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}<div class="row" style="flex-wrap:wrap;gap:10px">${studentPick()}<button class="btn dark small" data-act="ed-new-all">+ Nouvelle semaine pour tous les élèves</button></div>`;
 if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
-const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span><span class="tag ${w.status === 'published' ? 'todo' : 'done'}">${w.status === 'published' ? 'Publié' : 'Brouillon'}</span></button>`).join('')}</div>`;
+const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span>${statusTag(w)}</button>`).join('')}</div>`;
 const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
-const pub = p.status === 'published';
+const ws = weekStatus(p); const pub = ws.key === 'pub';
+const scale = stu.effort_scale === 'RPE' ? 'RPE' : 'RIR'; const step = Number(C.me && C.me.load_step) || 2.5;
+const sugN = ed.prev ? allSuggestions().length : 0;
 return `<div class="screen ed">
 ${head}
 <div class="ed-top">${weeks}${toolbar}</div>
 <div class="card ed-weekcard">
 <div class="row between" style="flex-wrap:wrap;gap:10px">
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
-<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore'}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la quand elle est prête.'}</span></span>
+<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
-${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier la semaine</button>`}
+${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`}
 ${!pub ? `<button class="link-btn c-red" data-act="ed-del-week">Supprimer ce brouillon</button>` : ''}
 </div>
+${!pub ? `<div class="row sched-row">${ws.key === 'sched' ? `<span class="t-13">🗓️ Publication automatique le <strong>${dtFr(p.publish_at)}</strong></span><button class="link-btn" data-act="ed-unschedule">Annuler la programmation</button>` : `<label class="field" style="flex:0 0 auto">Programmer la publication<input class="input" type="datetime-local" id="ed-sched" style="height:42px"></label><button class="btn dark small" data-act="ed-schedule">Programmer</button>`}</div>` : ''}
+${ed.prev ? `<div class="row sched-row"><span class="t-13 c-muted grow">Sous chaque ligne : ce que ${esc(stu.nickname)} a fait en ${esc(ed.prev.label)}, et la charge proposée (pas : ${fmt(step)} kg, modifiable dans Compte).</span>${sugN ? `<button class="btn primary small" data-act="ed-apply-all">Appliquer les ${sugN} charge${sugN > 1 ? 's' : ''} proposée${sugN > 1 ? 's' : ''}</button>` : ''}</div>` : ''}
 <label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(p.coach_message || '')}</textarea></label>
 </div>
-${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length)).join('')}
-<button class="btn outline" data-act="ed-add-sess">+ Ajouter une séance</button>
+${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length, scale, step)).join('')}
+<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn outline" data-act="ed-add-sess" style="flex:1;min-width:220px">+ Ajouter une séance vide</button>${(C.tpls || []).length ? `<select class="input" data-tpl-apply="1" style="flex:1;min-width:220px;height:52px"><option value="">+ Ajouter depuis un modèle…</option>${C.tpls.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
+<datalist id="dl-lib">${(C.lib || []).map((x) => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>
 </div>`;
 }
-function viewEdSession(s, si, n) {
-const cell = (l, [f, , type, ph]) => ED_CHOICES[f] ? `<td>${edSelect(l, f)}</td>` : `<td><input class="ed-in ${f === 'exercise' ? 'ed-ex' : ''}" ${type === 'num' ? 'inputmode="numeric"' : ''} data-ed="line" data-id="${l.id}" data-f="${f}" value="${esc(l[f] == null ? '' : l[f])}" placeholder="${esc(ph)}" aria-label="${esc(f)}"></td>`;
+function viewEdSession(s, si, n, scale, step) {
+const cell = (l, [f, , type, ph]) => ED_CHOICES[f] ? `<td>${edSelect(l, f)}</td>` : `<td><input class="ed-in ${f === 'exercise' ? 'ed-ex' : ''}" ${type === 'num' ? 'inputmode="numeric"' : ''} data-ed="line" data-id="${l.id}" data-f="${f}" ${f === 'exercise' ? 'list="dl-lib"' : ''} value="${esc(l[f] == null ? '' : l[f])}" placeholder="${esc(ph)}" aria-label="${esc(f)}"></td>`;
 return `<div class="card ed-sess">
 <div class="row between" style="gap:10px;flex-wrap:wrap">
 <span class="num-badge">${si + 1}</span>
@@ -793,6 +804,7 @@ ${s.done ? '<span class="tag done">Déjà faite</span>' : ''}
 <span class="row" style="gap:4px">
 <button class="icon-btn" data-act="ed-move-sess" data-id="${s.id}" data-d="-1" ${si === 0 ? 'disabled' : ''} aria-label="Monter la séance">↑</button>
 <button class="icon-btn" data-act="ed-move-sess" data-id="${s.id}" data-d="1" ${si === n - 1 ? 'disabled' : ''} aria-label="Descendre la séance">↓</button>
+<button class="btn dark small" data-act="tpl-save" data-id="${s.id}" title="Enregistrer cette séance comme modèle réutilisable">★ Modèle</button>
 <button class="icon-btn" data-act="ed-del-sess" data-id="${s.id}" aria-label="Supprimer la séance">✕</button>
 </span>
 </div>
@@ -801,7 +813,7 @@ ${s.done ? '<span class="tag done">Déjà faite</span>' : ''}
 <thead><tr>${LINE_COLS.map((c) => `<th>${c[1]}</th>`).join('')}<th title="Exercice de force (compte pour les records)">Force</th><th></th></tr></thead>
 <tbody>${s.lines.map((l, li) => `<tr>${LINE_COLS.map((c) => cell(l, c)).join('')}
 <td style="text-align:center"><input type="checkbox" data-ed="line" data-id="${l.id}" data-f="is_strength" ${l.is_strength ? 'checked' : ''} aria-label="Exercice de force"></td>
-<td class="ed-acts"><button data-act="ed-move-line" data-id="${l.id}" data-d="-1" ${li === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-act="ed-move-line" data-id="${l.id}" data-d="1" ${li === s.lines.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button><button data-act="ed-dup-line" data-id="${l.id}" aria-label="Dupliquer la ligne">⧉</button><button data-act="ed-del-line" data-id="${l.id}" aria-label="Supprimer la ligne">✕</button></td></tr>`).join('')}</tbody>
+<td class="ed-acts"><button data-act="ed-move-line" data-id="${l.id}" data-d="-1" ${li === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-act="ed-move-line" data-id="${l.id}" data-d="1" ${li === s.lines.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button><button data-act="ed-dup-line" data-id="${l.id}" aria-label="Dupliquer la ligne">⧉</button><button data-act="ed-del-line" data-id="${l.id}" aria-label="Supprimer la ligne">✕</button></td></tr>${prevRow(s, l, scale, step)}`).join('')}</tbody>
 </table></div>
 <button class="btn dark small" data-act="ed-add-line" data-id="${s.id}" style="align-self:flex-start">+ Ajouter une ligne</button>
 </div>`;
@@ -812,18 +824,19 @@ reps: { list: ['3-5', '5-7', '6-8', '7-9', '8-10', '9-11', '10-12', '11-13', '10
 rest: { list: ['1 min', '2 min', '2-3 min', '3-4 min', '3-5 min'], other: true, ask: 'Repos (ex. 90 s, 4 min) :' },
 tempo: { list: ['3-1-X-0'], other: true, ask: 'Tempo (ex. 2-0-1-0) :' }
 };
-function edSelect(l, f) {
+function edSelect(l, f, kind = 'line') {
 const c = ED_CHOICES[f]; const cur = l[f] == null ? '' : String(l[f]);
 const opts = c.list.slice(); if (cur && !opts.includes(cur)) opts.push(cur);
-return `<select class="ed-in ed-sel" data-ed="line" data-id="${l.id}" data-f="${f}" aria-label="${esc(f)}"><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}${c.other ? '<option value="__other">Autre…</option>' : ''}</select>`;
+return `<select class="ed-in ed-sel" data-ed="${kind}" data-id="${l.id}" data-f="${f}" aria-label="${esc(f)}"><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}${c.other ? '<option value="__other">Autre…</option>' : ''}</select>`;
 }
 const edSess = (id) => S.coach.ed.sessions.find((s) => s.id === id);
 const edLine = (id) => { for (const s of S.coach.ed.sessions) { const l = s.lines.find((x) => x.id === id); if (l) return { s, l }; } return null; };
 async function edField(el) {
-const ed = S.coach.ed; if (!ed) return;
+const ed = S.coach.ed || {};
 const kind = el.dataset.ed, id = el.dataset.id, f = el.dataset.f;
+const rowOf = () => kind === 'lib' ? (S.coach.lib || []).find((x) => x.id === id) : (kind === 'tpl' ? (S.coach.tpls || []).find((x) => x.id === id) : null);
 if (el.tagName === 'SELECT' && el.value === '__other') {
-const x = edLine(id); const typed = prompt(ED_CHOICES[f].ask, x && x.l[f] ? x.l[f] : '');
+const x = kind === 'line' ? edLine(id) : { l: rowOf() }; const typed = prompt(ED_CHOICES[f].ask, x && x.l && x.l[f] ? x.l[f] : '');
 if (typed == null || !typed.trim()) { render(); return; }
 const o = document.createElement('option'); o.value = typed.trim(); el.appendChild(o); el.value = typed.trim();
 }
@@ -832,10 +845,19 @@ if (f === 'sets') v = v === '' ? null : (parseInt(v, 10) || null);
 else if (f === 'warmup') v = textToWarm(v);
 else if (typeof v === 'string' && v === '' && f !== 'exercise' && f !== 'name' && f !== 'week_label') v = null;
 if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce champ ne peut pas être vide.', true); return; }
-const table = kind === 'line' ? 'planned_lines' : (kind === 'sess' ? 'planned_sessions' : 'programs');
+const table = { line: 'planned_lines', sess: 'planned_sessions', prog: 'programs', lib: 'exercises', tpl: 'session_templates' }[kind];
 try {
 await q(sb.from(table).update({ [f]: v }).eq('id', id));
-if (kind === 'line') { const x = edLine(id); if (x) x.l[f] = v; if (el.tagName === 'SELECT') render(); }
+if (kind === 'lib' || kind === 'tpl') { const r = rowOf(); if (r) r[f] = v; if (el.tagName === 'SELECT') render(); edSaved(true); return; }
+if (kind === 'line') {
+const x = edLine(id); if (x) x.l[f] = v;
+const lib = f === 'exercise' && x ? libFind(v) : null;
+if (lib) {
+const patch = {}; if (lib.name !== v) patch.exercise = lib.name; ['tempo', 'rest', 'video_url', 'set_type'].forEach((k) => { if ((x.l[k] == null || x.l[k] === '') && lib[k]) patch[k] = lib[k]; }); if (lib.is_strength && !x.l.is_strength) patch.is_strength = true;
+if (Object.keys(patch).length) { await q(sb.from('planned_lines').update(patch).eq('id', id)); Object.assign(x.l, patch); render(); toast('Réglages de la bibliothèque appliqués'); }
+}
+if (el.tagName === 'SELECT' || f === 'exercise') render();
+}
 else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
 else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label') render(); }
 edSaved(true);
@@ -859,13 +881,7 @@ const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
 if (!label) return;
 if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
 try {
-const prog = await q(sb.from('programs').insert({ student_id: C.stu, week_label: label, week_order: maxOrder + 1, status: 'draft' }).select('id,week_label,week_order,status,coach_message,published_at').single());
-if (copy && src) {
-for (const s of ed.sessions) {
-const ns = await q(sb.from('planned_sessions').insert({ program_id: prog.id, name: s.name, position: s.position, warmup: s.warmup }).select('id').single());
-if (s.lines.length) await q(sb.from('planned_lines').insert(s.lines.map((l) => lineCopy(l, ns.id, l.position))));
-}
-}
+const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1);
 toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
@@ -956,16 +972,16 @@ async 'ed-publish'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
 const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
 if (!confirm(`Publier la semaine ${p.week_label} ? ${stu.nickname || 'L’élève'} la verra tout de suite dans son app.`)) return;
-try { const now = new Date().toISOString(); await q(sb.from('programs').update({ status: 'published', published_at: now }).eq('id', p.id)); p.status = 'published'; p.published_at = now; toast('Semaine publiée'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+try { const now = new Date().toISOString(); await q(sb.from('programs').update({ status: 'published', published_at: now, publish_at: null }).eq('id', p.id)); p.status = 'published'; p.published_at = now; p.publish_at = null; toast('Semaine publiée'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
 },
 async 'ed-unpublish'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
 if (!confirm(`Repasser ${p.week_label} en brouillon ? L’élève ne la verra plus jusqu’à ce que tu la republies.`)) return;
-try { await q(sb.from('programs').update({ status: 'draft' }).eq('id', p.id)); p.status = 'draft'; toast('Semaine repassée en brouillon'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+try { await q(sb.from('programs').update({ status: 'draft', publish_at: null }).eq('id', p.id)); p.status = 'draft'; p.publish_at = null; toast('Semaine repassée en brouillon'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
 },
 async 'ed-del-week'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
-if (p.status === 'published') return;
+if (weekStatus(p).key === 'pub') return;
 if (ed.sessions.some((s) => s.done)) { toast('Des séances de cette semaine ont déjà été faites : elle ne peut pas être supprimée.', true); return; }
 if (!confirm(`Supprimer définitivement le brouillon ${p.week_label} et toutes ses séances ?`)) return;
 try { await q(sb.from('programs').delete().eq('id', p.id)); ed.pid = null; toast('Brouillon supprimé'); await loadEditor(); } catch (e) { /* toast */ }
@@ -1014,6 +1030,284 @@ try { await edRenumber(s.lines, 'planned_lines'); } catch (e) { /* toast */ }
 render();
 }
 };
+/* ---------- gain de temps coach ---------- */
+const DEFAULT_QR = [
+'Bien joué ! On monte de 2,5 kg la semaine prochaine 💪',
+'Envoie-moi une vidéo de ta série, que je regarde ta technique.',
+'Bien reçu, je regarde ça et je te réponds rapidement.',
+'Si la douleur persiste, on adapte l’exercice : dis-moi exactement où tu as mal.'
+];
+const nowIso = () => new Date().toISOString();
+function weekStatus(p) {
+if (!p) return { key: 'none', label: '' };
+if (p.status === 'published') return { key: 'pub', label: 'Publié' };
+if (p.publish_at && p.publish_at <= nowIso()) return { key: 'pub', label: 'Publié (auto)' };
+if (p.publish_at) return { key: 'sched', label: 'Programmé' };
+return { key: 'draft', label: 'Brouillon' };
+}
+const statusTag = (p) => { const w = weekStatus(p); return `<span class="tag ${w.key === 'pub' ? 'todo' : (w.key === 'sched' ? 'run' : 'done')}">${w.label}</span>`; };
+const dtFr = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+async function loadCoachExtras() {
+const C = S.coach;
+const [me, lib, tpls, qrs] = await Promise.all([
+q(sb.from('coaches').select('id,load_step').maybeSingle(), true).catch(() => null),
+q(sb.from('exercises').select('*').order('name'), true).catch(() => []),
+q(sb.from('session_templates').select('*').order('name'), true).catch(() => []),
+q(sb.from('quick_replies').select('*').order('created_at'), true).catch(() => [])
+]);
+C.me = me || { load_step: 2.5 }; C.lib = lib || []; C.tpls = tpls || []; C.qr = qrs || [];
+if (!C.qr.length && me && !store.get('lac_qr_seeded', false)) {
+try { C.qr = await q(sb.from('quick_replies').insert(DEFAULT_QR.map((body) => ({ body }))).select('*'), true); store.set('lac_qr_seeded', true); } catch (e) { /* rien */ }
+}
+}
+/* ----- À traiter ----- */
+async function loadTodo() {
+const C = S.coach;
+const since = store.get('lac_coach_seen', '') || new Date(Date.now() - 7 * 864e5).toISOString();
+const ids = C.students.map((s) => s.id);
+if (!ids.length) { C.todo = { since, items: [] }; return; }
+const [pains, dss, photos, progs] = await Promise.all([
+q(sb.from('remarks').select('id,done_session_id,exercise,body,created_at').eq('is_pain', true).gte('created_at', since).order('created_at', { ascending: false }), true).catch(() => []),
+q(sb.from('done_sessions').select('id,student_id,planned_session_id,performed_at,duration_s,tonnage_kg').gte('performed_at', since).order('performed_at', { ascending: false }), true).catch(() => []),
+q(sb.from('photo_checks').select('student_id,week_start,taken_at').gte('taken_at', since), true).catch(() => []),
+q(sb.from('programs').select('id,student_id,week_label,week_order,status,publish_at').in('student_id', ids).order('week_order', { ascending: false }), true).catch(() => [])
+]);
+const psIds = [...new Set((dss || []).map((d) => d.planned_session_id).filter(Boolean))];
+const pss = psIds.length ? await q(sb.from('planned_sessions').select('id,name').in('id', psIds), true).catch(() => []) : [];
+const painDs = [...new Set((pains || []).map((r) => r.done_session_id))].filter((id) => !(dss || []).some((d) => d.id === id));
+const extraDs = painDs.length ? await q(sb.from('done_sessions').select('id,student_id').in('id', painDs), true).catch(() => []) : [];
+const dsStu = {}; (dss || []).concat(extraDs || []).forEach((d) => { dsStu[d.id] = d.student_id; });
+const latest = {}; (progs || []).forEach((p) => { if (!latest[p.student_id]) latest[p.student_id] = p; });
+const pubLatest = Object.values(latest).filter((p) => weekStatus(p).key === 'pub');
+const summ = pubLatest.length ? await q(sb.from('v_session_summary').select('student_id,week_order,lines_done,lines_total').in('student_id', pubLatest.map((p) => p.student_id)), true).catch(() => []) : [];
+const nick = (id) => (C.students.find((s) => s.id === id) || {}).nickname || '';
+const items = [];
+(pains || []).forEach((r) => items.push({ type: 'pain', stu: dsStu[r.done_session_id], at: r.created_at, title: `Douleur signalée · ${r.exercise}`, text: r.body, go: 'eleves' }));
+Object.entries(C.threads).forEach(([sid, th]) => { const un = th.filter((m) => m.author === 'student' && !m.read_at); if (un.length) items.push({ type: 'msg', stu: sid, at: un[un.length - 1].created_at, title: `${un.length} message${un.length > 1 ? 's' : ''} non lu${un.length > 1 ? 's' : ''}`, text: un[un.length - 1].body, go: 'cmessages' }); });
+(dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
+const ph = {}; (photos || []).forEach((r) => { const k = r.student_id + '|' + r.week_start; ph[k] = ph[k] || { stu: r.student_id, week: r.week_start, n: 0, at: r.taken_at }; ph[k].n++; if (r.taken_at > ph[k].at) ph[k].at = r.taken_at; });
+Object.values(ph).forEach((x) => items.push({ type: 'photo', stu: x.stu, at: x.at, title: `Bilan photo reçu · ${x.n}/6`, text: weekLabel(x.week), go: 'eleves' }));
+C.students.forEach((s) => {
+const p = latest[s.id];
+if (!p) { items.push({ type: 'week', stu: s.id, at: '', title: 'Aucun programme', text: 'Crée sa première semaine.', go: 'programmes' }); return; }
+const w = weekStatus(p);
+if (w.key === 'draft') items.push({ type: 'week', stu: s.id, at: '', title: `Brouillon ${p.week_label} à publier`, text: 'Il ne le voit pas encore.', go: 'programmes' });
+else if (w.key === 'pub') {
+const rows = (summ || []).filter((r) => r.student_id === s.id && r.week_order === p.week_order);
+if (rows.length && rows.every((r) => Number(r.lines_done) > 0)) items.push({ type: 'week', stu: s.id, at: '', title: `${p.week_label} terminée : prépare la suite`, text: 'Toutes les séances ont été faites.', go: 'programmes' });
+}
+});
+items.forEach((it) => { it.nick = nick(it.stu); });
+const order = { pain: 0, msg: 1, week: 2, done: 3, photo: 4 };
+items.sort((a, b) => (order[a.type] - order[b.type]) || String(b.at).localeCompare(String(a.at)));
+C.todo = { since, items };
+}
+function viewTodo() {
+const T = S.coach.todo;
+if (!T) return '<div class="card"><div class="boot" style="min-height:80px"><div class="spinner"></div></div></div>';
+const icon = { pain: '⚠️', msg: '💬', done: '✅', photo: '📷', week: '🗓️' };
+return `<div class="card accent todo">
+<div class="row between"><span class="col"><h2>À traiter</h2><span class="t-12 c-muted">Depuis le ${dtFr(T.since)}</span></span>${T.items.some((i) => i.type !== 'week' && i.type !== 'msg') ? '<button class="btn dark small" data-act="todo-seen">Tout marquer comme vu</button>' : ''}</div>
+${T.items.length ? T.items.map((it) => `<button class="tap todo-item ${it.type}" data-act="todo-go" data-stu="${it.stu || ''}" data-to="${it.go}"><span class="todo-ic" aria-hidden="true">${icon[it.type]}</span><span class="col grow"><span class="t-14 t-strong">${esc(it.nick)} · ${esc(it.title)}</span>${it.text ? `<span class="t-13 c-muted todo-txt">${esc(it.text)}</span>` : ''}</span>${it.at ? `<span class="t-12 c-muted" style="white-space:nowrap">${dtFr(it.at)}</span>` : ''}</button>`).join('') : '<p class="empty" style="margin:0">Rien à traiter : tout est à jour 👌</p>'}
+</div>`;
+}
+/* ----- semaine précédente & charge proposée ----- */
+function repRange(txt) {
+const s = String(txt || '');
+const m = s.match(/(\d+)\s*[-–à]\s*(\d+)/); if (m) return [parseInt(m[1], 10), parseInt(m[2], 10)];
+const n = s.match(/^\s*(\d+)\s*$/); if (n) return [parseInt(n[1], 10), parseInt(n[1], 10)];
+return null;
+}
+function suggestLoad(line, rec, scale, step) {
+if (!rec || !rec.sets.length) return null;
+const loads = rec.sets.map((x) => num(x.load_kg)).filter((v) => v != null && v > 0);
+if (!loads.length) return null;
+const best = Math.max(...loads);
+const range = repRange(line.reps || (rec.line && rec.line.reps));
+const target = num(line.effort_target != null ? line.effort_target : (rec.line && rec.line.effort_target));
+const effOk = (e) => { const v = num(e); if (target == null || v == null) return true; return scale === 'RPE' ? v <= target : v >= target; };
+const top = range && rec.sets.every((x) => !x.failed && x.reps != null && x.reps >= range[1] && effOk(x.effort));
+return top ? { load: Math.round((best + step) * 100) / 100, up: true } : { load: best, up: false };
+}
+async function loadPrevPerf() {
+const ed = S.coach.ed; const cur = ed.progs.find((p) => p.id === ed.pid);
+ed.prev = null;
+if (!cur) return;
+const prev = ed.progs.filter((p) => (p.week_order || 0) < (cur.week_order || 0)).sort((a, b) => b.week_order - a.week_order)[0];
+if (!prev) return;
+const ss = await q(sb.from('planned_sessions').select('id,name').eq('program_id', prev.id), true).catch(() => []);
+const sids = ss.map((s) => s.id);
+const lines = sids.length ? await q(sb.from('planned_lines').select('id,session_id,exercise,set_type,reps,effort_target,position').in('session_id', sids), true).catch(() => []) : [];
+const dss = sids.length ? await q(sb.from('done_sessions').select('id,planned_session_id').in('planned_session_id', sids), true).catch(() => []) : [];
+const sets = dss.length ? await q(sb.from('done_sets').select('done_session_id,planned_line_id,exercise,set_number,load_kg,reps,effort,failed').in('done_session_id', dss.map((d) => d.id)), true).catch(() => []) : [];
+const recs = lines.map((l) => {
+const s = ss.find((x) => x.id === l.session_id) || {};
+return { line: l, sess: norm(s.name), ex: norm(l.exercise), type: norm(l.set_type), sets: sets.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0)) };
+}).filter((r) => r.sets.length);
+ed.prev = { label: prev.week_label, recs };
+}
+function prevFor(sess, l) {
+const P = S.coach.ed && S.coach.ed.prev; if (!P) return null;
+const sn = norm(sess.name), ex = norm(l.exercise), ty = norm(l.set_type);
+const exact = P.recs.find((r) => r.sess === sn && r.ex === ex && r.type === ty) || (ty && P.recs.find((r) => r.ex === ex && r.type === ty));
+if (exact) return exact;
+const k = sess.lines.filter((x) => norm(x.exercise) === ex).indexOf(l);
+const same = P.recs.filter((r) => r.ex === ex && r.sess === sn).sort((a, b) => (a.line.position || 0) - (b.line.position || 0));
+const any = same.length ? same : P.recs.filter((r) => r.ex === ex).sort((a, b) => (a.line.position || 0) - (b.line.position || 0));
+return any[k] || any[0] || null;
+}
+function prevRow(sess, l, scale, step) {
+const rec = prevFor(sess, l); if (!rec) return '';
+const sg = suggestLoad(l, rec, scale, step);
+const done = rec.sets.map((x) => `${fmt(x.load_kg)}×${x.reps == null ? '?' : x.reps}${x.effort ? ' @' + x.effort : ''}${x.failed ? ' (échec)' : ''}`).join(' · ');
+const cur = num(l.imposed_load);
+return `<tr class="ed-prev"><td colspan="13"><span class="c-muted">${esc(S.coach.ed.prev.label)} :</span> ${esc(done)}${sg ? ` <span class="ed-sug ${sg.up ? 'up' : ''}">→ ${sg.up ? 'proposé' : 'garder'} ${fmt(sg.load)} kg${sg.up ? ' (haut de fourchette atteint)' : ''}</span>${cur === sg.load ? ' <span class="c-green">✓ appliqué</span>' : ` <button class="link-btn" data-act="ed-apply-sug" data-id="${l.id}" data-v="${sg.load}">Appliquer</button>`}` : ''}</td></tr>`;
+}
+function allSuggestions() {
+const ed = S.coach.ed; const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
+const out = [];
+ed.sessions.forEach((s) => s.lines.forEach((l) => { const sg = suggestLoad(l, prevFor(s, l), stu.effort_scale === 'RPE' ? 'RPE' : 'RIR', Number(S.coach.me && S.coach.me.load_step) || 2.5); if (sg && num(l.imposed_load) !== sg.load) out.push({ l, load: sg.load }); }));
+return out;
+}
+/* ----- copie de semaine (un ou tous les élèves) ----- */
+async function copyProgram(stuId, src, label, order) {
+const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft' }).select('id,week_label,week_order,status,coach_message,published_at,publish_at').single());
+if (src) {
+const ss = await q(sb.from('planned_sessions').select('id,name,position,warmup').eq('program_id', src.id).order('position'));
+const ids = ss.map((s) => s.id);
+const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('session_id', ids)) : [];
+for (const s of ss) {
+const ns = await q(sb.from('planned_sessions').insert({ program_id: prog.id, name: s.name, position: s.position, warmup: s.warmup }).select('id').single());
+const sl = lines.filter((l) => l.session_id === s.id);
+if (sl.length) await q(sb.from('planned_lines').insert(sl.map((l) => lineCopy(l, ns.id, l.position))));
+}
+}
+return prog;
+}
+/* ----- bibliothèque & modèles ----- */
+const libFind = (name) => (S.coach.lib || []).find((x) => norm(x.name) === norm(name));
+function viewLibrary() {
+const C = S.coach; const lib = C.lib || [];
+return `<div class="card">
+<div class="row between" style="flex-wrap:wrap;gap:8px"><span class="col"><h2>Bibliothèque d’exercices</h2><span class="t-12 c-muted">Quand tu choisis un de ces exercices dans un programme, tempo, repos, vidéo et « force » se remplissent tout seuls (seulement les cases vides).</span></span>
+<span class="row" style="gap:8px"><button class="btn dark small" data-act="lib-import">Importer depuis mes programmes</button><button class="btn primary small" data-act="lib-add">+ Ajouter un exercice</button></span></div>
+<span id="ed-status" class="t-13 c-muted" role="status"></span>
+${lib.length ? `<div class="ed-table-wrap"><table class="ed-table lib-table"><thead><tr><th>Exercice</th><th>Type de série</th><th>Tempo</th><th>Repos</th><th>Vidéo</th><th>Force</th><th></th></tr></thead><tbody>
+${lib.map((x) => `<tr><td><input class="ed-in ed-ex" data-ed="lib" data-id="${x.id}" data-f="name" value="${esc(x.name)}" aria-label="Nom"></td>
+<td><input class="ed-in" data-ed="lib" data-id="${x.id}" data-f="set_type" value="${esc(x.set_type || '')}" aria-label="Type de série"></td>
+<td>${edSelect(x, 'tempo', 'lib')}</td><td>${edSelect(x, 'rest', 'lib')}</td>
+<td><input class="ed-in" data-ed="lib" data-id="${x.id}" data-f="video_url" value="${esc(x.video_url || '')}" placeholder="lien" aria-label="Vidéo"></td>
+<td style="text-align:center"><input type="checkbox" data-ed="lib" data-id="${x.id}" data-f="is_strength" ${x.is_strength ? 'checked' : ''} aria-label="Force"></td>
+<td class="ed-acts"><button data-act="lib-del" data-id="${x.id}" aria-label="Supprimer">✕</button></td></tr>`).join('')}
+</tbody></table></div>` : '<p class="empty" style="margin:0">Ta bibliothèque est vide. Clique sur « Importer depuis mes programmes » pour la remplir avec les exercices que tu utilises déjà.</p>'}
+</div>`;
+}
+function viewTemplates() {
+const tpls = S.coach.tpls || [];
+return `<div class="card">
+<span class="col"><h2>Modèles de séances</h2><span class="t-12 c-muted">Pour créer un modèle : dans une semaine, clique sur « ★ Modèle » en haut d’une séance. Pour l’utiliser : « Ajouter depuis un modèle » en bas d’une semaine, pour n’importe quel élève.</span></span>
+<span id="ed-status" class="t-13 c-muted" role="status"></span>
+${tpls.length ? tpls.map((t) => `<div class="list-row"><input class="input grow" data-ed="tpl" data-id="${t.id}" data-f="name" value="${esc(t.name)}" aria-label="Nom du modèle" style="height:44px"><span class="t-13 c-muted" style="white-space:nowrap">${(t.lines || []).length} lignes</span><button class="icon-btn" data-act="tpl-del" data-id="${t.id}" aria-label="Supprimer le modèle">✕</button></div>`).join('') : '<p class="empty" style="margin:0">Aucun modèle pour l’instant.</p>'}
+</div>`;
+}
+const COACH2_ACT = {
+async 'todo-go'(el) { if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
+async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
+'ed-tab'(el) { S.coach.edTab = el.dataset.v; render(); },
+async 'ed-apply-sug'(el) {
+const x = edLine(el.dataset.id); if (!x) return; const v = fmt(Number(el.dataset.v));
+try { await q(sb.from('planned_lines').update({ imposed_load: v }).eq('id', x.l.id)); x.l.imposed_load = v; render(); edSaved(true); } catch (e) { /* toast */ }
+},
+async 'ed-apply-all'() {
+const list = allSuggestions(); if (!list.length) { toast('Aucune charge à mettre à jour.'); return; }
+if (!confirm(`Appliquer ${list.length} charge${list.length > 1 ? 's' : ''} proposée${list.length > 1 ? 's' : ''} ?`)) return;
+try { await Promise.all(list.map((s) => q(sb.from('planned_lines').update({ imposed_load: fmt(s.load) }).eq('id', s.l.id)))); list.forEach((s) => { s.l.imposed_load = fmt(s.load); }); toast('Charges appliquées'); render(); } catch (e) { /* toast */ }
+},
+async 'ed-schedule'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
+const inp = document.getElementById('ed-sched'); const v = inp && inp.value;
+if (!v) { toast('Choisis la date et l’heure de publication.', true); return; }
+const at = new Date(v); if (isNaN(at) || at <= new Date()) { toast('Choisis une date dans le futur.', true); return; }
+try { await q(sb.from('programs').update({ publish_at: at.toISOString() }).eq('id', p.id)); p.publish_at = at.toISOString(); toast('Publication programmée le ' + dtFr(at)); render(); } catch (e) { /* toast */ }
+},
+async 'ed-unschedule'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
+try { await q(sb.from('programs').update({ publish_at: null }).eq('id', p.id)); p.publish_at = null; toast('Programmation annulée'); render(); } catch (e) { /* toast */ }
+},
+async 'ed-new-all'() {
+const C = S.coach;
+const progs = await q(sb.from('programs').select('id,student_id,week_label,week_order,status,publish_at').in('student_id', C.students.map((s) => s.id)).order('week_order', { ascending: false }), true).catch(() => null);
+if (!progs) return;
+const plan = C.students.map((s) => { const mine = progs.filter((p) => p.student_id === s.id); const last = mine[0]; return { s, last, skip: last && weekStatus(last).key !== 'pub', label: last ? nextLabel(last.week_label) : 'W1', order: (last ? last.week_order : 0) + 1 }; });
+const todo = plan.filter((x) => !x.skip);
+if (!todo.length) { toast('Chaque élève a déjà un brouillon ou une semaine programmée.'); return; }
+const msg = 'Créer un brouillon pour :\n' + todo.map((x) => `• ${x.s.nickname} : ${x.label}${x.last ? ' (copie de ' + x.last.week_label + ')' : ' (vide)'}`).join('\n') + (plan.some((x) => x.skip) ? '\n\nDéjà prêt (ignoré) : ' + plan.filter((x) => x.skip).map((x) => x.s.nickname).join(', ') : '');
+if (!confirm(msg)) return;
+toast('Création des brouillons…');
+try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
+catch (e) { /* toast */ }
+C.ed = null; await loadEditor();
+},
+async 'lib-add'() {
+const name = (prompt('Nom de l’exercice :') || '').trim(); if (!name) return;
+if (libFind(name)) { toast('Cet exercice est déjà dans la bibliothèque.', true); return; }
+try { const r = await q(sb.from('exercises').insert({ name }).select('*').single()); S.coach.lib.push(r); S.coach.lib.sort((a, b) => a.name.localeCompare(b.name, 'fr')); render(); } catch (e) { /* toast */ }
+},
+async 'lib-del'(el) {
+const C = S.coach; const x = C.lib.find((r) => r.id === el.dataset.id); if (!x) return;
+if (!confirm(`Retirer « ${x.name} » de la bibliothèque ? Tes programmes ne changent pas.`)) return;
+try { await q(sb.from('exercises').delete().eq('id', x.id)); C.lib = C.lib.filter((r) => r !== x); render(); } catch (e) { /* toast */ }
+},
+async 'lib-import'() {
+const C = S.coach;
+const progs = await q(sb.from('programs').select('id').in('student_id', C.students.map((s) => s.id)), true).catch(() => []);
+const ss = progs.length ? await q(sb.from('planned_sessions').select('id').in('program_id', progs.map((p) => p.id)), true).catch(() => []) : [];
+const lines = ss.length ? await q(sb.from('planned_lines').select('exercise,tempo,rest,video_url,is_strength').in('session_id', ss.map((s) => s.id)), true).catch(() => []) : [];
+const groups = {};
+lines.forEach((l) => { const k = norm(l.exercise); if (!k || libFind(l.exercise)) return; (groups[k] = groups[k] || { name: String(l.exercise).trim(), rows: [] }).rows.push(l); });
+const mode = (rows, f) => { const c = {}; rows.forEach((r) => { if (r[f] != null && r[f] !== '') c[r[f]] = (c[r[f]] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e ? e[0] : null; };
+const rows = Object.values(groups).map((g) => ({ name: g.name, tempo: mode(g.rows, 'tempo'), rest: mode(g.rows, 'rest'), video_url: mode(g.rows, 'video_url'), is_strength: g.rows.filter((r) => r.is_strength).length > g.rows.length / 2 }));
+if (!rows.length) { toast('Rien de nouveau à importer.'); return; }
+if (!confirm(`Ajouter ${rows.length} exercice${rows.length > 1 ? 's' : ''} à ta bibliothèque, avec leurs réglages les plus utilisés ?`)) return;
+try { const ins = await q(sb.from('exercises').insert(rows).select('*')); C.lib = C.lib.concat(ins || []).sort((a, b) => a.name.localeCompare(b.name, 'fr')); toast(`${rows.length} exercices importés`); render(); } catch (e) { /* toast */ }
+},
+async 'tpl-save'(el) {
+const s = edSess(el.dataset.id); if (!s) return;
+const name = (prompt('Nom du modèle :', s.name) || '').trim(); if (!name) return;
+const lines = s.lines.map((l) => { const o = lineCopy(l, null, l.position); delete o.session_id; return o; });
+try { const t = await q(sb.from('session_templates').insert({ name, warmup: s.warmup || null, lines }).select('*').single()); S.coach.tpls.push(t); toast(`Modèle « ${name} » enregistré`); } catch (e) { /* toast */ }
+},
+async 'tpl-del'(el) {
+const C = S.coach; const t = C.tpls.find((x) => x.id === el.dataset.id); if (!t) return;
+if (!confirm(`Supprimer le modèle « ${t.name} » ?`)) return;
+try { await q(sb.from('session_templates').delete().eq('id', t.id)); C.tpls = C.tpls.filter((x) => x !== t); render(); } catch (e) { /* toast */ }
+},
+'qr-use'(el) { const t = (S.coach.qr || []).find((x) => x.id === el.dataset.id); const i = document.getElementById('cmsg-in'); if (t && i) { i.value = i.value ? i.value.trim() + ' ' + t.body : t.body; i.focus(); } },
+async 'qr-save'() {
+const i = document.getElementById('cmsg-in'); const body = i ? i.value.trim() : '';
+if (!body) { toast('Écris d’abord le message à garder comme réponse rapide.', true); return; }
+try { const r = await q(sb.from('quick_replies').insert({ body }).select('*').single()); S.coach.qr.push(r); render(); const n = document.getElementById('cmsg-in'); if (n) n.value = body; toast('Réponse rapide enregistrée'); } catch (e) { /* toast */ }
+},
+async 'qr-del'(el) {
+const C = S.coach; const t = C.qr.find((x) => x.id === el.dataset.id); if (!t) return;
+if (!confirm('Supprimer cette réponse rapide ?')) return;
+try { await q(sb.from('quick_replies').delete().eq('id', t.id)); C.qr = C.qr.filter((x) => x !== t); render(); } catch (e) { /* toast */ }
+}
+};
+async function applyTemplate(tid) {
+const ed = S.coach.ed; const t = (S.coach.tpls || []).find((x) => x.id === tid); if (!t || !ed) return;
+try {
+const s = await q(sb.from('planned_sessions').insert({ program_id: ed.pid, name: t.name, position: ed.sessions.length + 1, warmup: t.warmup || null }).select('id,program_id,name,position,warmup').single());
+const rows = (t.lines || []).map((l, i) => Object.assign({}, l, { session_id: s.id, position: i + 1 }));
+const lines = rows.length ? await q(sb.from('planned_lines').insert(rows).select('*')) : [];
+ed.sessions.push({ ...s, done: false, lines: (lines || []).sort((a, b) => a.position - b.position) });
+toast(`Séance « ${t.name} » ajoutée depuis le modèle`); render();
+} catch (e) { /* toast */ }
+}
+async function saveStep(v) {
+const C = S.coach; const step = num(v); if (!step || !C.me || !C.me.id) return;
+try { await q(sb.from('coaches').update({ load_step: step }).eq('id', C.me.id)); C.me.load_step = step; toast(`Pas de progression : ${fmt(step)} kg`); render(); } catch (e) { /* toast */ }
+}
 /* ---------- données coach ---------- */
 async function loadCoach() {
 const C = S.coach;
@@ -1026,11 +1320,13 @@ q(sb.from('messages').select('id,student_id,author,body,created_at,read_at').ord
 C.students = stus || []; C.remarks = rems || []; C.sessions = sess || [];
 C.threads = {}; (msgs || []).forEach((m) => (C.threads[m.student_id] = C.threads[m.student_id] || []).push(m));
 if (!C.stu && C.students[0]) C.stu = C.students[0].id;
+await loadCoachExtras();
+await loadTodo().catch((e) => { console.error(e); C.todo = { since: nowIso(), items: [] }; });
 }
 async function loadCoachDetail() {
 const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
-const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
+const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,publish_at').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
 const [summary, records, logs, photos, orm, allRec] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
@@ -1210,6 +1506,7 @@ S.screen = to;
 if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); await signPhotos(S.photos.filter((r) => r.week_start === curWeek())); }
 if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
 if (S.role === 'coach' && to === 'programmes' && (!S.coach.ed || S.coach.ed.stu !== S.coach.stu)) loadEditor();
+if (S.role === 'coach' && to === 'activite') loadTodo().then(render).catch(() => {});
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
 },
@@ -1269,7 +1566,8 @@ if (!confirm(`Supprimer le 1RM ${r.exercise} de ${fmt(r.load_kg)} kg du ${dShort
 try { await q(sb.from('one_rm').delete().eq('id', r.id)); d.oneRm = d.oneRm.filter((x) => x !== r); toast('1RM supprimé'); render(); } catch (e) { /* toast */ }
 },
 async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else if (S.screen === 'programmes') loadEditor(); else { render(); await markRead(); render(); } },
-...ED_ACT
+...ED_ACT,
+...COACH2_ACT
 };
 $app.addEventListener('click', (ev) => {
 const el = ev.target.closest('[data-act]');
@@ -1279,7 +1577,11 @@ if (fn) { ev.preventDefault(); fn(el, ev); }
 });
 $app.addEventListener('change', (ev) => {
 const t = ev.target;
-if (t.matches('[data-ed]')) {
+if (t.matches('[data-tpl-apply]')) {
+const v = t.value; t.value = ''; if (v) applyTemplate(v);
+} else if (t.matches('[data-step]')) {
+saveStep(t.value);
+} else if (t.matches('[data-ed]')) {
 edField(t);
 } else if (t.matches('[data-v]')) {
 const set = t.closest('[data-set]'); const key = set.dataset.set;
