@@ -564,17 +564,114 @@ return `<div class="rest-bar" id="rest-bar" role="timer" aria-live="off"><span c
 }
 function viewBilan() {
 const b = S.bilan;
-return `<div class="screen">${brand(false)}
-<div class="head"><span class="kicker">Séance terminée · ${esc(b.name)}</span><h1 class="lg">Ton bilan</h1></div>
-<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-<div class="card" style="gap:4px"><span class="t-12 c-muted">Durée de la séance</span><span class="big-num">${clock(b.duration)}</span></div>
-<div class="card" style="gap:4px;background:#B8A6FF;color:#120E24"><span class="t-12 t-strong">Kilos soulevés au total</span><span class="big-num">${fmt(Math.round(b.tonnage), 0)} kg</span></div>
+const best = b.best || [];
+return `<div class="screen">
+<div class="recap" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
+<img class="recap-bg" src="recap-bg.jpg" alt="">
+<div class="recap-shade"></div>
+<div class="recap-in">
+<div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
+<div class="recap-grow"></div>
+<span class="recap-kicker">Séance terminée · ${esc(dateFr(b.at || Date.now(), { weekday: 'long', day: '2-digit', month: 'long' }))}</span>
+<h1 class="recap-title">${esc(b.name)}</h1>
+<div class="recap-stats">
+<div><span>Durée</span><strong>${clock(b.duration)}</strong></div>
+<div><span>Kilos soulevés</span><strong>${fmt(Math.round(b.tonnage), 0)} kg</strong></div>
+<div><span>Séries</span><strong>${b.done}/${b.total}</strong></div>
+<div><span>Exercices</span><strong>${b.recap.length}</strong></div>
 </div>
-<div class="card accent"><span style="font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;line-height:1.3">${esc(b.quote)}</span><span class="t-13 c-muted">${b.done} séries sur ${b.total} · ton coach reçoit ta séance</span></div>
+${best.length ? `<div class="recap-best">${best.map((x) => `<div><span>${esc(x.name)}</span><strong>${fmt(x.load)} kg × ${x.reps}</strong></div>`).join('')}</div>` : ''}
+<p class="recap-quote">${esc(b.quote)}</p>
+</div>
+</div>
+<button class="btn primary" data-act="recap-share">${svg('M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', 20, '#120E24')}Enregistrer / partager l’image</button>
 <div class="card" style="padding:8px 16px;gap:0">${b.recap.map((r, i) => `<div class="col" style="padding:9px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-13 c-muted">${esc(r.sets || 'Pas de série notée')}</span>${r.note ? `<span class="t-13 c-soft" style="font-style:italic">${esc(r.note)}</span>` : ''}</div>`).join('')}</div>
 <label class="field">Un mot sur la séance en général<textarea class="textarea" rows="3" id="final-note" placeholder="Ex. : bonne séance, légère gêne lombaire sur le RDL">${esc(b.note || '')}</textarea></label>
 <button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
 </div>`;
+}
+function bestSets(sess) {
+return sess.ex.map((e) => {
+const rows = e.sets.map((s) => s.doneRow).filter((r) => r && num(r.load_kg) > 0 && r.reps);
+if (!rows.length) return null;
+rows.sort((a, b) => (num(b.load_kg) - num(a.load_kg)) || (b.reps - a.reps));
+return { name: e.name, load: num(rows[0].load_kg), reps: rows[0].reps };
+}).filter(Boolean).sort((a, b) => b.load - a.load).slice(0, 2);
+}
+let recapBgImg = null;
+function loadRecapBg() {
+if (recapBgImg) return Promise.resolve(recapBgImg);
+return new Promise((res) => { const i = new Image(); i.onload = () => { recapBgImg = i; res(i); }; i.onerror = () => res(null); i.src = 'recap-bg.jpg'; });
+}
+async function drawRecap() {
+const b = S.bilan; const W = 1080, H = 1920;
+const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
+x.fillStyle = '#120E24'; x.fillRect(0, 0, W, H);
+const img = await loadRecapBg();
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.08, w, h); }
+const g = x.createLinearGradient(0, 0, 0, H);
+g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.4, 'rgba(18,14,36,0)'); g.addColorStop(0.56, 'rgba(18,14,36,.55)'); g.addColorStop(0.7, 'rgba(11,9,24,.94)'); g.addColorStop(1, 'rgba(11,9,24,1)');
+x.fillStyle = g; x.fillRect(0, 0, W, H);
+const L = 96, lx = 72, ly = 84;
+const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
+x.fillStyle = lg; x.beginPath(); x.roundRect(lx, ly, L, L, L * 27 / 120); x.fill();
+x.save(); x.translate(lx + L / 2, ly + L / 2); x.scale(L / 120 * 0.72, L / 120 * 0.72); x.translate(-60, -60);
+const R = (X, Y, w2, h2, rr, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w2, h2, rr); x.fill(); };
+R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40, 53, 4, 14, 2], [76, 53, 4, 14, 2], [83, 31, 11, 58, 5.5], [97, 43, 8, 34, 4]].forEach((a) => R(...a, '#F4F2FB'));
+x.restore();
+x.textBaseline = 'alphabetic';
+x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '8px'; x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
+x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '14px'; x.fillText('COACHING', lx + L + 28, ly + 84);
+if ('letterSpacing' in x) x.letterSpacing = '0px';
+const best = b.best || []; let y = H - 120;
+x.fillStyle = '#C9C3E3'; x.font = 'italic 500 34px Inter, sans-serif';
+const quoteLines = wrapText(x, b.quote, W - 144); for (let i = quoteLines.length - 1; i >= 0; i--) { x.fillText(quoteLines[i], 72, y); y -= 48; }
+y -= 40;
+for (let i = best.length - 1; i >= 0; i--) {
+x.fillStyle = 'rgba(29,24,56,.78)'; x.beginPath(); x.roundRect(72, y - 62, W - 144, 84, 22); x.fill();
+x.fillStyle = '#D9D3F2'; x.font = '500 34px Inter, sans-serif'; x.fillText(clip(x, best[i].name, 560), 104, y - 8);
+x.fillStyle = '#9FE3BC'; x.font = '700 38px "Space Grotesk", Inter, sans-serif'; const t = `${fmt(best[i].load)} kg × ${best[i].reps}`; x.fillText(t, W - 104 - x.measureText(t).width, y - 8);
+y -= 100;
+}
+y -= 20;
+const stats = [['Durée', clock(b.duration)], ['Kilos soulevés', fmt(Math.round(b.tonnage), 0) + ' kg'], ['Séries', b.done + '/' + b.total], ['Exercices', String(b.recap.length)]];
+const cw = (W - 144 - 24) / 2, ch = 124;
+for (let i = 3; i >= 0; i--) {
+const col = i % 2, row = Math.floor(i / 2); const bx = 72 + col * (cw + 24), by = y - (1 - row) * (ch + 24) - ch;
+x.fillStyle = i === 1 ? '#B8A6FF' : 'rgba(29,24,56,.85)'; x.beginPath(); x.roundRect(bx, by, cw, ch, 28); x.fill();
+x.fillStyle = i === 1 ? '#120E24' : '#A9A3C4'; x.font = '600 26px Inter, sans-serif'; x.fillText(stats[i][0], bx + 30, by + 44);
+x.fillStyle = i === 1 ? '#120E24' : '#F4F2FB'; x.font = '700 54px "Space Grotesk", Inter, sans-serif'; x.fillText(stats[i][1], bx + 30, by + 104);
+}
+y -= 2 * ch + 24 + 44;
+x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif';
+const tl = wrapText(x, b.name, W - 144).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], 72, y); y -= 84; }
+x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '3px';
+x.fillText(('Séance terminée · ' + dateFr(b.at || Date.now(), { weekday: 'long', day: '2-digit', month: 'long' })).toUpperCase(), 72, y + 8);
+if ('letterSpacing' in x) x.letterSpacing = '0px';
+return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+function wrapText(x, txt, max) {
+const words = String(txt || '').split(/\s+/); const lines = []; let cur = '';
+words.forEach((w) => { const t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > max && cur) { lines.push(cur); cur = w; } else cur = t; });
+if (cur) lines.push(cur); return lines.slice(0, 3);
+}
+function clip(x, txt, max) { let t = String(txt); while (t.length > 3 && x.measureText(t).width > max) t = t.slice(0, -2); return t === String(txt) ? t : t + '…'; }
+async function shareRecap(el) {
+if (!S.bilan) return;
+el.disabled = true;
+try {
+const blob = await drawRecap();
+const name = 'recap-' + norm(S.bilan.name).replace(/[^a-z0-9]+/g, '-') + '-' + isoDay(new Date()) + '.png';
+const file = new File([blob], name, { type: 'image/png' });
+if (navigator.canShare && navigator.canShare({ files: [file] })) {
+try { await navigator.share({ files: [file], title: 'Ma séance : ' + S.bilan.name }); } catch (e) { /* partage annulé */ }
+} else {
+const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+toast('Image enregistrée');
+}
+} catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
+el.disabled = false;
 }
 function viewProgres() {
 const orms = S.records.filter((r) => r.best_e1rm != null).sort((a, b) => b.best_e1rm - a.best_e1rm).slice(0, 5);
@@ -1458,7 +1555,7 @@ const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0),
 try { await q(sb.from('done_sessions').update({ duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }).eq('id', ds.id)); ds.duration_s = duration; ds.tonnage_kg = tonnage; } catch (e) { return; }
 const rems = S.remarks[ds.id] || [];
 S.bilan = {
-name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '',
+name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), best: bestSets(sess),
 quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
@@ -1525,6 +1622,7 @@ warm() { S.warmOpen = !S.warmOpen; render(); },
 end() { endSession(); },
 'rest-add'() { if (S.rest) { S.rest.end = Math.max(S.rest.end, Date.now()) + 30000; S.rest.rang = false; updateTicker(); } },
 'rest-skip'() { S.rest = null; render(); },
+'recap-share'(el) { shareRecap(el); },
 async 'ph-week'(el) {
 const w = el.dataset.w;
 if (S.role === 'coach') S.coach.photoWeek = w; else S.photoWeek = w;
