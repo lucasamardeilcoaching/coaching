@@ -179,7 +179,7 @@ S.prevByName[norm(p.name)] = byEx;
 });
 S.sessions.forEach(mapDoneSets);
 const run = store.get('lac_run');
-if (run && S.sessions.some((s) => s.id === run.psId) && S.done[run.psId] && S.done[run.psId].id === run.dsId) { S.run = run; S.selSession = run.psId; }
+if (run && S.sessions.some((s) => s.id === run.psId) && S.done[run.psId] && S.done[run.psId].id === run.dsId) { S.run = run; S.selSession = run.psId; S.vals = Object.assign({}, store.get('lac_vals', {}), S.vals); }
 else { S.run = null; store.del('lac_run'); }
 if (!S.selSession) { const nx = nextSession(); S.selSession = nx ? nx.id : (S.sessions[0] && S.sessions[0].id); }
 await loadLogs();
@@ -1522,8 +1522,23 @@ try { const ok = await saveSet(sess, e, s, i, v, true); if (!ok) missing++; } ca
 if (missing) { toast(`${missing} série${missing > 1 ? 's' : ''} sans répétitions : complète-les.`, true); render(); return; }
 finishEx();
 }
-function finishEx() {
+async function saveTyped(sess, exIdx) {
+let n = 0;
+for (const e of sess.ex) {
+if (exIdx != null && e.idx !== exIdx) continue;
+for (let i = 0; i < e.sets.length; i++) {
+const s = e.sets[i]; if (s.doneRow) continue;
+const v = document.querySelector(`[data-set="${CSS.escape(s.key)}"]`) ? readSetInputs(s.key) : (S.vals[s.key] || {});
+if (!String(v.kg || '').trim() && !String(v.reps || '').trim()) continue;
+try { if (await saveSet(sess, e, s, i, v, true)) n++; } catch (err) { return n; }
+}
+}
+return n;
+}
+async function finishEx() {
 const sess = sessById(S.run.psId);
+const n = await saveTyped(sess, S.selEx);
+if (n) toast(`${n} série${n > 1 ? 's' : ''} enregistrée${n > 1 ? 's' : ''}`);
 S.run.fin = S.run.fin || {}; S.run.fin[S.selEx] = true; store.set('lac_run', S.run);
 const nx = sess.ex.find((x, i) => !S.run.fin[i] && i > S.selEx) || sess.ex.find((x, i) => !S.run.fin[i]);
 if (nx) S.selEx = nx.idx;
@@ -1546,7 +1561,9 @@ toast(pain ? 'Remarque envoyée à Lucas (douleur signalée)' : 'Remarque envoy�
 } catch (err) { /* toast */ }
 }
 async function endSession() {
-const sess = sessById(S.run.psId); const ds = S.done[sess.id];
+const sess = sessById(S.run.psId);
+await saveTyped(sess);
+const ds = S.done[sess.id];
 const k = sessStats(sess);
 if (!k.done && !confirm('Aucune série notée. Terminer quand même la séance ?')) return;
 const duration = Math.round((Date.now() - S.run.start) / 1000);
@@ -1559,7 +1576,7 @@ name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, n
 quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
-S.run = null; S.rest = null; store.del('lac_run'); stopTicker(); keepAwake(false);
+S.run = null; S.rest = null; store.del('lac_run'); store.del('lac_vals'); stopTicker(); keepAwake(false);
 render(); window.scrollTo(0, 0);
 }
 /* ---------- minuteur de repos & chrono ---------- */
@@ -1699,7 +1716,7 @@ saveLog(t.dataset.day);
 });
 $app.addEventListener('input', (ev) => {
 const t = ev.target;
-if (t.matches('.set-input[data-v]')) { const set = t.closest('[data-set]'); if (set) readSetInputs(set.dataset.set); }
+if (t.matches('.set-input[data-v]')) { const set = t.closest('[data-set]'); if (set) { readSetInputs(set.dataset.set); store.set('lac_vals', S.vals); } }
 else if (t.matches('[data-pose]') && !S.photos.some((r) => r.week_start === curWeek() && r.slot === t.dataset.pose)) S.poseDraft[t.dataset.pose] = t.value;
 else if (t.matches('[data-remark]') && S.run) S.drafts[S.run.psId + '#' + t.dataset.remark] = t.value;
 });
