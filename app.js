@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '1er décembre · 22 h 15';
+const APP_VERSION = '1er décembre · 23 h 40';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -140,7 +140,7 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
-const progs = await q(sb.from('programs').select('id,week_label,week_order,coach_message,published_at').eq('student_id', S.me.id).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
 const progIds = progs.map((p) => p.id);
 const [pss, recs, best, msgs, orm] = await Promise.all([
@@ -469,7 +469,7 @@ const nx = nextSession();
 const g = weeklyGains();
 const allDone = !nx && S.sessions.length;
 return `<div class="screen">${brand(true)}
-<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)}</span><h1>Salut ${esc(name)}</h1></div>
+<div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1>Salut ${esc(name)}</h1></div>
 ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span class="row"><span class="chrono" style="font-size:16px"><span class="dot"></span><span data-chrono>${clock((Date.now() - S.run.start) / 1000)}</span></span><span class="grow t-14 t-strong">Séance en cours : ${esc((sessById(S.run.psId) || {}).name || '')}</span><span class="c-lilac">→</span></span></button>` : ''}
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
@@ -488,7 +488,7 @@ const st = days.map((d) => num((S.logs[d.iso] || {}).steps)).filter((v) => v != 
 const avgW = ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '—';
 const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
 return `<div class="screen">
-<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)}</span><h1 class="lg">Ta semaine</h1></div>
+<div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
 ${photoCard()}
 <div class="card"><h2>Poids à jeun &amp; pas</h2>
@@ -505,7 +505,7 @@ const k = sessStats(sess);
 const pos = S.sessions.indexOf(sess) + 1;
 const label = k.status === 'Fait' ? 'Revoir / modifier la séance' : (k.done ? 'Reprendre la séance' : 'Lancer la séance');
 return `<div class="screen">${brand(true)}
-<div class="head"><span class="kicker">Semaine ${esc(S.cur.week_label)} · Séance ${pos} / ${S.sessions.length}</span><h1 class="lg">${esc(sess.name)}</h1><span class="sub">${sess.ex.length} exercices · ${sess.setsTotal} séries${k.done ? ` · ${k.done} déjà notée${k.done > 1 ? 's' : ''}` : ''}</span></div>
+<div class="head"><span class="kicker">${wkKicker(S.cur)} · Séance ${pos} / ${S.sessions.length}</span><h1 class="lg">${esc(sess.name)}</h1><span class="sub">${sess.ex.length} exercices · ${sess.setsTotal} séries${k.done ? ` · ${k.done} déjà notée${k.done > 1 ? 's' : ''}` : ''}</span></div>
 ${S.sessions.length > 1 ? `<div class="chips">${S.sessions.map((s) => `<button class="chip" data-act="open-session" data-id="${s.id}" style="border:none;min-height:36px;${s.id === sess.id ? 'background:#B8A6FF;color:#120E24;font-weight:700' : ''}">${esc(s.name)}</button>`).join('')}</div>` : ''}
 <button class="btn primary" data-act="start" data-id="${sess.id}"><svg width="18" height="18" viewBox="0 0 24 24" fill="#120E24" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>${label}</button>
 ${sess.warm ? `<div class="card" style="padding:0;overflow:hidden"><button class="tap row between" data-act="warm" style="padding:14px 16px;min-height:48px"><span class="col"><span class="t-15 t-strong">${esc(sess.warm.title)}</span><span class="t-12 c-muted">${sess.warm.items.length} exercices · enchaîner sans repos</span></span><span class="t-13 c-lilac t-strong">${S.warmOpen ? 'Masquer' : 'Voir'}</span></button>${S.warmOpen ? `<div style="padding:0 16px 14px">${sess.warm.items.map((w) => `<div class="row between t-14" style="padding:8px 0;border-top:1px solid var(--line)"><span>${esc(w.name)}</span><span class="c-muted">${esc(w.dose)}</span></div>`).join('')}</div>` : ''}</div>` : ''}
@@ -789,7 +789,7 @@ return `<div class="screen">
 <div class="head"><span class="kicker">Espace coach</span><h1>Élèves</h1></div>
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
-<div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
+<div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}${d.prog ? blockPill(d.prog) : ''}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
@@ -848,7 +848,7 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,published_at,publish_at').eq('student_id', stu).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,status,coach_message,published_at,publish_at').eq('student_id', stu).eq('archived', false).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
 C.ed.progs = progs || [];
 if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) C.ed.pid = C.ed.progs[0] ? C.ed.progs[0].id : null;
@@ -876,7 +876,7 @@ const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Prog
 if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
-const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span>${statusTag(w)}</button>`).join('')}</div>`;
+const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${statusTag(w)}</button>`).join('')}</div>`;
 const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
 const ws = weekStatus(p); const pub = ws.key === 'pub';
@@ -888,6 +888,7 @@ ${head}
 <div class="card ed-weekcard">
 <div class="row between" style="flex-wrap:wrap;gap:10px">
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
+<label class="field" style="flex:0 0 172px">Semaine du bloc<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${[1, 2, 3, 4].map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / 4</option>`).join('')}</select></label>
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 ${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`}
@@ -949,7 +950,7 @@ if (typed == null || !typed.trim()) { render(); return; }
 const o = document.createElement('option'); o.value = typed.trim(); el.appendChild(o); el.value = typed.trim();
 }
 let v = el.type === 'checkbox' ? el.checked : el.value.trim();
-if (f === 'sets') v = v === '' ? null : (parseInt(v, 10) || null);
+if (f === 'sets' || f === 'block_week') v = v === '' ? null : (parseInt(v, 10) || null);
 else if (f === 'warmup') v = textToWarm(v);
 else if (typeof v === 'string' && v === '' && f !== 'exercise' && f !== 'name' && f !== 'week_label') v = null;
 if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce champ ne peut pas être vide.', true); return; }
@@ -967,7 +968,7 @@ if (Object.keys(patch).length) { await q(sb.from('planned_lines').update(patch).
 if (el.tagName === 'SELECT' || f === 'exercise') render();
 }
 else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
-else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label') render(); }
+else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label' || f === 'block_week') render(); }
 edSaved(true);
 } catch (e) { edSaved(false); }
 }
@@ -989,7 +990,7 @@ const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
 if (!label) return;
 if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
 try {
-const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1);
+const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(ed.progs[0]));
 toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
@@ -1153,6 +1154,9 @@ if (p.publish_at && p.publish_at <= nowIso()) return { key: 'pub', label: 'Publi
 if (p.publish_at) return { key: 'sched', label: 'Programmé' };
 return { key: 'draft', label: 'Brouillon' };
 }
+const nextBlock = (p) => (p && p.block_week ? (p.block_week % 4) + 1 : null);
+const blockPill = (p) => (p && p.block_week ? `<span class="blk">Semaine ${p.block_week} / 4</span>` : '');
+const wkKicker = (p) => (p.block_week ? `${esc(p.week_label)} ${blockPill(p)}` : 'Semaine ' + esc(p.week_label));
 const statusTag = (p) => { const w = weekStatus(p); return `<span class="tag ${w.key === 'pub' ? 'todo' : (w.key === 'sched' ? 'run' : 'done')}">${w.label}</span>`; };
 const dtFr = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 async function loadCoachExtras() {
@@ -1178,7 +1182,7 @@ const [pains, dss, photos, progs] = await Promise.all([
 q(sb.from('remarks').select('id,done_session_id,exercise,body,created_at').eq('is_pain', true).gte('created_at', since).order('created_at', { ascending: false }), true).catch(() => []),
 q(sb.from('done_sessions').select('id,student_id,planned_session_id,performed_at,duration_s,tonnage_kg').gte('performed_at', since).order('performed_at', { ascending: false }), true).catch(() => []),
 q(sb.from('photo_checks').select('student_id,week_start,taken_at').gte('taken_at', since), true).catch(() => []),
-q(sb.from('programs').select('id,student_id,week_label,week_order,status,publish_at').in('student_id', ids).order('week_order', { ascending: false }), true).catch(() => [])
+q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,status,publish_at').in('student_id', ids).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => [])
 ]);
 const psIds = [...new Set((dss || []).map((d) => d.planned_session_id).filter(Boolean))];
 const pss = psIds.length ? await q(sb.from('planned_sessions').select('id,name').in('id', psIds), true).catch(() => []) : [];
@@ -1278,8 +1282,8 @@ ed.sessions.forEach((s) => s.lines.forEach((l) => { const sg = suggestLoad(l, pr
 return out;
 }
 /* ----- copie de semaine (un ou tous les élèves) ----- */
-async function copyProgram(stuId, src, label, order) {
-const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft' }).select('id,week_label,week_order,status,coach_message,published_at,publish_at').single());
+async function copyProgram(stuId, src, label, order, block) {
+const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft', block_week: block || null }).select('id,week_label,week_order,block_week,status,coach_message,published_at,publish_at').single());
 if (src) {
 const ss = await q(sb.from('planned_sessions').select('id,name,position,warmup').eq('program_id', src.id).order('position'));
 const ids = ss.map((s) => s.id);
@@ -1344,7 +1348,7 @@ try { await q(sb.from('programs').update({ publish_at: null }).eq('id', p.id)); 
 },
 async 'ed-new-all'() {
 const C = S.coach;
-const progs = await q(sb.from('programs').select('id,student_id,week_label,week_order,status,publish_at').in('student_id', C.students.map((s) => s.id)).order('week_order', { ascending: false }), true).catch(() => null);
+const progs = await q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,status,publish_at').in('student_id', C.students.map((s) => s.id)).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => null);
 if (!progs) return;
 const plan = C.students.map((s) => { const mine = progs.filter((p) => p.student_id === s.id); const last = mine[0]; return { s, last, skip: last && weekStatus(last).key !== 'pub', label: last ? nextLabel(last.week_label) : 'W1', order: (last ? last.week_order : 0) + 1 }; });
 const todo = plan.filter((x) => !x.skip);
@@ -1352,7 +1356,7 @@ if (!todo.length) { toast('Chaque élève a déjà un brouillon ou une semaine p
 const msg = 'Créer un brouillon pour :\n' + todo.map((x) => `• ${x.s.nickname} : ${x.label}${x.last ? ' (copie de ' + x.last.week_label + ')' : ' (vide)'}`).join('\n') + (plan.some((x) => x.skip) ? '\n\nDéjà prêt (ignoré) : ' + plan.filter((x) => x.skip).map((x) => x.s.nickname).join(', ') : '');
 if (!confirm(msg)) return;
 toast('Création des brouillons…');
-try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
+try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order, nextBlock(x.last)); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
 catch (e) { /* toast */ }
 C.ed = null; await loadEditor();
 },
@@ -1434,7 +1438,7 @@ await loadTodo().catch((e) => { console.error(e); C.todo = { since: nowIso(), it
 async function loadCoachDetail() {
 const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
-const prog = (await q(sb.from('programs').select('id,week_label,week_order,status,coach_message,publish_at').eq('student_id', id).order('week_order', { ascending: false }).limit(1)))[0] || null;
+const prog = (await q(sb.from('programs').select('id,week_label,week_order,block_week,status,coach_message,publish_at').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
 const [summary, records, logs, photos, orm, allRec] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],

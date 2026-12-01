@@ -277,3 +277,4 @@ select.set-input{text-align-last:center}
 .rc-bar{height:9px;border-radius:5px;background:rgba(184,166,255,.16);overflow:hidden}
 .rc-bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#7A68C8,#B8A6FF)}
 .rc-row strong{font-family:'Space Grotesk',sans-serif;font-size:12px;white-space:nowrap}
+.blk{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;border:1px solid rgba(184,166,255,.45);background:rgba(184,166,255,.12);color:#B8A6FF;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:none;vertical-align:1px;white-space:nowrap}
