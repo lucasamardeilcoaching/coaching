@@ -729,7 +729,7 @@ if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
 const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span><span class="tag ${w.status === 'published' ? 'todo' : 'done'}">${w.status === 'published' ? 'Publié' : 'Brouillon'}</span></button>`).join('')}</div>`;
-const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button>` : ''}</div>`;
+const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
 const pub = p.status === 'published';
 return `<div class="screen ed">
@@ -820,7 +820,81 @@ toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (br
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
 }
+/* ----- export Excel (CSV) ----- */
+const csvCell = (v) => { const s = v == null ? '' : (typeof v === 'number' ? String(v).replace('.', ',') : String(v)); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const csvRow = (a) => a.map(csvCell).join(';');
+const dayFr = (d) => d ? new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+async function buildExport(stuId, progs) {
+const pids = progs.map((p) => p.id);
+const ss = pids.length ? await q(sb.from('planned_sessions').select('id,program_id,name,position').in('program_id', pids)) : [];
+const sids = ss.map((s) => s.id);
+const lines = sids.length ? await q(sb.from('planned_lines').select('*').in('session_id', sids)) : [];
+const dss = sids.length ? await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg,final_note').in('planned_session_id', sids)) : [];
+const dids = dss.map((d) => d.id);
+const sets = dids.length ? await q(sb.from('done_sets').select('*').in('done_session_id', dids)) : [];
+const rems = dids.length ? await q(sb.from('remarks').select('*').in('done_session_id', dids)) : [];
+const dates = dss.map((d) => d.performed_at).filter(Boolean).sort();
+let logs = [];
+if (dates.length) {
+const first = new Date(dates[0]); const mon = new Date(first.getFullYear(), first.getMonth(), first.getDate() - ((first.getDay() + 6) % 7));
+const last = new Date(dates[dates.length - 1]); const sun = new Date(last.getFullYear(), last.getMonth(), last.getDate() + (7 - ((last.getDay() + 6) % 7)) - 1);
+logs = await q(sb.from('daily_logs').select('log_date,fasting_weight,steps').eq('student_id', stuId).gte('log_date', isoDay(mon)).lte('log_date', isoDay(sun)).order('log_date'), true).catch(() => []);
+}
+const stu = S.coach.students.find((s) => s.id === stuId) || {};
+const scale = stu.effort_scale || 'RIR';
+const out = [csvRow(['Lucas Amardeil Coaching', 'Élève : ' + (stu.nickname || ''), 'Export du ' + new Date().toLocaleDateString('fr-FR')]), ''];
+out.push(csvRow(['SÉANCES ET SÉRIES']));
+out.push(csvRow(['Semaine', 'Séance', 'Faite le', 'Durée (min)', 'Exercice', 'Type de série', 'Prévu', 'Série n°', 'Charge (kg)', 'Reps', scale, 'Échec', 'Tonnage série (kg)', 'Remarque de l’élève']));
+const ordered = progs.slice().sort((a, b) => (a.week_order || 0) - (b.week_order || 0));
+ordered.forEach((p) => {
+ss.filter((s) => s.program_id === p.id).sort((a, b) => a.position - b.position).forEach((s) => {
+const ds = dss.find((d) => d.planned_session_id === s.id);
+const sl = lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position);
+const done = ds ? sets.filter((x) => x.done_session_id === ds.id) : [];
+const used = new Set();
+sl.forEach((l) => {
+const prev = [l.sets ? l.sets + ' × ' + (l.reps || '?') : (l.reps ? l.reps + ' reps' : ''), l.effort_target ? scale + ' ' + l.effort_target : '', l.imposed_load ? l.imposed_load + ' kg imposés' : '', l.rest ? 'repos ' + l.rest : ''].filter(Boolean).join(' · ');
+const rem = ds ? (rems.find((r) => r.done_session_id === ds.id && norm(r.exercise) === norm(l.exercise)) || {}).body || '' : '';
+const mine = done.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0));
+mine.forEach((x) => used.add(x.id));
+const base = [p.week_label, s.name, ds ? dayFr(ds.performed_at) : 'Pas faite', ds && ds.duration_s ? Math.round(ds.duration_s / 60) : '', l.exercise, l.set_type || '', prev];
+if (!mine.length) out.push(csvRow(base.concat(['', '', '', '', '', '', rem])));
+mine.forEach((x, i) => out.push(csvRow(base.concat([x.set_number || i + 1, x.load_kg == null ? '' : Number(x.load_kg), x.reps == null ? '' : x.reps, x.effort || '', x.failed ? 'oui' : '', x.load_kg != null && x.reps != null ? Math.round(Number(x.load_kg) * x.reps * 10) / 10 : '', i === 0 ? rem : '']))));
+});
+done.filter((x) => !used.has(x.id)).forEach((x) => out.push(csvRow([p.week_label, s.name, ds ? dayFr(ds.performed_at) : '', '', x.exercise, '(série hors programme)', '', x.set_number || '', x.load_kg == null ? '' : Number(x.load_kg), x.reps == null ? '' : x.reps, x.effort || '', x.failed ? 'oui' : '', '', ''])));
+if (ds && ds.final_note) out.push(csvRow([p.week_label, s.name, dayFr(ds.performed_at), '', 'Mot de fin de séance', '', '', '', '', '', '', '', '', ds.final_note]));
+});
+});
+out.push('', csvRow(['BILAN PAR SÉANCE']), csvRow(['Semaine', 'Séance', 'Faite le', 'Durée (min)', 'Tonnage total (kg)', 'Séries notées']));
+ordered.forEach((p) => ss.filter((s) => s.program_id === p.id).sort((a, b) => a.position - b.position).forEach((s) => {
+const ds = dss.find((d) => d.planned_session_id === s.id);
+out.push(csvRow([p.week_label, s.name, ds ? dayFr(ds.performed_at) : 'Pas faite', ds && ds.duration_s ? Math.round(ds.duration_s / 60) : '', ds && ds.tonnage_kg != null ? Number(ds.tonnage_kg) : '', ds ? sets.filter((x) => x.done_session_id === ds.id).length : 0]));
+}));
+out.push('', csvRow(['POIDS À JEUN ET PAS']), csvRow(['Date', 'Poids à jeun (kg)', 'Pas']));
+if (logs.length) logs.forEach((r) => out.push(csvRow([dayFr(r.log_date + 'T12:00:00'), r.fasting_weight == null ? '' : Number(r.fasting_weight), r.steps == null ? '' : r.steps])));
+else out.push(csvRow(['Aucune donnée sur cette période']));
+return String.fromCharCode(0xFEFF) + out.join('\r\n');
+}
+function downloadText(name, text) {
+const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 const ED_ACT = {
+async 'ed-export'(el) {
+const ed = S.coach.ed; const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
+const all = el.dataset.scope === 'all';
+const progs = all ? ed.progs : ed.progs.filter((p) => p.id === ed.pid);
+if (!progs.length) return;
+el.disabled = true; const label = el.textContent; el.textContent = 'Préparation…';
+try {
+const txt = await buildExport(S.coach.stu, progs);
+const slug = norm(stu.nickname || 'eleve').replace(/[^a-z0-9]+/g, '-');
+downloadText(all ? `${slug}_historique_${isoDay(new Date())}.csv` : `${slug}_${norm(progs[0].week_label).replace(/[^a-z0-9]+/g, '-')}.csv`, txt);
+toast('Fichier téléchargé');
+} catch (e) { toast('Export impossible, réessaie.', true); }
+el.disabled = false; el.textContent = label;
+},
 async 'ed-pick'(el) { S.coach.ed.pid = el.dataset.id; S.coach.ed.sessions = null; render(); await loadEditorWeek(); render(); },
 'ed-new'() { edCreateWeek(true); },
 'ed-new-empty'() { edCreateWeek(false); },
