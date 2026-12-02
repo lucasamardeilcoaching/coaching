@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '2 décembre · 20 h 15';
+const APP_VERSION = '2 décembre · 23 h 10';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -414,7 +414,7 @@ if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
-$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '');
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '') + (S.role === 'coach' && S.coach.ipForm ? viewIpForm() : '');
 afterRender();
 }
 function afterRender() {
@@ -764,8 +764,9 @@ if (S.screen === 'eleves') body = viewCoachEleves();
 else if (S.screen === 'cmessages') body = viewCoachMessages();
 else if (S.screen === 'compte') body = viewCompte();
 else if (S.screen === 'programmes') body = viewEditor();
+else if (S.screen === 'presentiel') body = viewPresentiel();
 else body = viewCoachActivite();
-return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
+return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['presentiel', 'Présentiel', ICON.lift], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
 }
 function studentPick() {
 const C = S.coach;
@@ -1513,8 +1514,159 @@ const SD_ACT = {
 'sd-close'() { S.coach.sd = null; render(); },
 'sd-close-bg'(el, ev) { if (ev && ev.target !== el) return; S.coach.sd = null; render(); }
 };
+/* ----- suivi présentiel (clients, packs, séances) ----- */
+async function loadIp() {
+const C = S.coach;
+try {
+const [cl, pk, se] = await Promise.all([
+q(sb.from('ip_clients').select('*').eq('archived', false).order('name')),
+q(sb.from('ip_packs').select('*').order('created_at')),
+q(sb.from('ip_sessions').select('*').order('session_date'))
+]);
+C.ip = { clients: cl || [], packs: pk || [], sessions: se || [] };
+} catch (e) { C.ip = C.ip || { clients: [], packs: [], sessions: [] }; }
+render();
+}
+function ipState(cid) {
+const I = S.coach.ip; const packs = I.packs.filter((p) => p.client_id === cid);
+const sess = I.sessions.filter((x) => x.client_id === cid);
+const done = sess.filter((x) => x.status === 'done');
+const num = {}; packs.forEach((p) => { done.filter((x) => x.pack_id === p.id).sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)) || String(a.created_at).localeCompare(String(b.created_at))).forEach((x, i) => { num[x.id] = { n: i + 1, of: p.sessions_total }; }); });
+const pack = packs[packs.length - 1] || null;
+const used = pack ? done.filter((x) => x.pack_id === pack.id).length : 0;
+const last = done.slice().sort((a, b) => String(b.session_date).localeCompare(String(a.session_date)))[0] || null;
+const next = sess.filter((x) => x.status === 'planned' && x.session_date >= isoDay(new Date())).sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)))[0] || null;
+return { packs, sess, done, pack, used, left: pack ? Math.max(0, pack.sessions_total - used) : 0, num, last, next };
+}
+const ipDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+function ipPackBar(st) {
+if (!st.pack) return '<span class="t-13 c-muted">Pas de pack en cours</span>';
+const p = st.pack; const pct = Math.min(100, Math.round(st.used / p.sessions_total * 100));
+return `<div class="ip-pack"><div class="row between" style="gap:8px"><span class="t-14"><strong class="ip-big">${st.used}</strong> / ${p.sessions_total} séances</span><span class="row" style="gap:6px">${st.left ? `<span class="tag run">Reste ${st.left}</span>` : '<span class="tag pain">Pack terminé</span>'}<span class="tag ${p.paid ? 'done' : 'todo'}">${p.paid ? 'Payé' : 'À régler'}</span></span></div><div class="ip-bar"><i style="width:${pct}%"></i></div></div>`;
+}
+function viewPresentiel() {
+const C = S.coach; const I = C.ip;
+const head = '<div class="head"><span class="kicker">Espace coach</span><h1>Présentiel</h1></div>';
+if (!I) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
+const cl = C.ipSel && I.clients.find((x) => x.id === C.ipSel);
+if (cl) return `<div class="screen">${head}${viewIpClient(cl)}</div>`;
+return `<div class="screen">${head}
+<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field grow" style="min-width:200px">Nouveau client<input class="input" id="ip-new-name" placeholder="Prénom du client"></label><button class="btn primary small" data-act="ip-new-client" style="height:46px">+ Créer la fiche</button></div></div>
+${I.clients.length ? `<div class="ip-grid">${I.clients.map((c) => { const st = ipState(c.id); return `<button class="card tap ip-client" data-act="ip-open" data-id="${c.id}"><span class="row between"><span class="t-17 t-strong">${esc(c.name)}</span><span class="c-muted" aria-hidden="true">›</span></span>${ipPackBar(st)}<span class="t-12 c-muted">${st.last ? 'Dernière séance : ' + ipDay(st.last.session_date) : 'Aucune séance pour l’instant'}${st.next ? ' · Prochaine : ' + ipDay(st.next.session_date) : ''}</span></button>`; }).join('')}</div>` : '<div class="card"><p class="empty" style="margin:0">Aucun client en présentiel.</p></div>'}
+</div>`;
+}
+function viewIpClient(c) {
+const st = ipState(c.id);
+const list = st.sess.slice().sort((a, b) => String(b.session_date).localeCompare(String(a.session_date)) || String(b.created_at).localeCompare(String(a.created_at)));
+const cnt = (x) => { const L = Array.isArray(x.lines) ? x.lines.filter((l) => l && l.name) : []; const ex = x.exercises_count != null ? x.exercises_count : (L.length || null); const se = x.sets_count != null ? x.sets_count : (L.length ? L.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null); return [ex != null ? `${ex} exercice${ex > 1 ? 's' : ''}` : '', se != null ? `${se} série${se > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); };
+return `<div class="row between" style="gap:10px;flex-wrap:wrap"><button class="btn dark small" data-act="ip-back">← Tous les clients</button><span class="row" style="gap:8px"><button class="btn primary small" data-act="ip-sess-new" data-status="done">+ Ajouter une séance faite</button><button class="btn dark small" data-act="ip-sess-new" data-status="planned">+ Planifier une séance</button></span></div>
+<div class="card">
+<div class="row between" style="gap:10px;flex-wrap:wrap"><input class="input ed-sname" data-ip-client="${c.id}" data-f="name" value="${esc(c.name)}" aria-label="Nom du client" style="max-width:320px"><span id="ed-status" class="t-13 c-muted" role="status"></span><button class="icon-btn" data-act="ip-del-client" data-id="${c.id}" aria-label="Supprimer la fiche">✕</button></div>
+${ipPackBar(st)}
+<details class="ip-newpack"><summary class="t-13 c-lilac">${st.pack ? 'Nouveau pack (renouvellement)' : '+ Ajouter un pack de séances'}</summary>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="field" style="flex:0 0 140px">Nombre de séances<input class="input" id="ip-pack-n" type="number" min="1" value="${st.pack ? st.pack.sessions_total : 10}"></label><label class="row" style="gap:6px;height:46px"><input type="checkbox" id="ip-pack-paid"> Déjà payé</label><button class="btn primary small" data-act="ip-pack-new" data-id="${c.id}" style="height:46px">Créer le pack</button></div>
+</details>
+${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-paid" data-id="${st.pack.id}" style="align-self:flex-start">Marquer le pack comme payé</button>` : ''}
+<label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
+</div>
+<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
+${list.length ? list.map((x, i) => `<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance hors pack')} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
+</div>`;
+}
+function viewIpForm() {
+const C = S.coach; const F = C.ipForm; const L = F.lines;
+const autoEx = L.filter((l) => l.name).length; const autoSets = L.reduce((a, l) => a + (l.name ? (Number(l.sets) || 0) : 0), 0);
+return `<div class="form-ask sd-wrap" role="dialog" aria-modal="true" aria-label="Séance en présentiel"><div class="form-card sd-card">
+<div class="row between" style="gap:10px"><span class="col"><span class="kicker">${esc((C.ip.clients.find((x) => x.id === F.client_id) || {}).name || '')} · présentiel</span><h2>${F.id ? 'Modifier la séance' : (F.status === 'planned' ? 'Planifier une séance' : 'Nouvelle séance')}</h2></span><button class="icon-btn" data-act="ip-form-close" aria-label="Fermer">✕</button></div>
+<div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Date<input class="input" type="date" id="ipf-date" value="${esc(F.session_date)}"></label><label class="field" style="flex:1;min-width:160px">Statut<select class="input" id="ipf-status"><option value="done" ${F.status === 'done' ? 'selected' : ''}>Faite (compte dans le pack)</option><option value="planned" ${F.status === 'planned' ? 'selected' : ''}>Prévue</option></select></label></div>
+<div class="col" style="gap:6px"><span class="t-13 t-strong">Exercices</span>
+${L.length ? `<div class="ipf-head t-12 c-muted"><span>Exercice</span><span>Séries</span><span>Reps</span><span>Charge</span><span></span></div>` : ''}
+${L.map((l, i) => `<div class="ipf-row"><input class="input" list="dl-lib" data-ipl="${i}" data-k="name" value="${esc(l.name || '')}" placeholder="Exercice"><input class="input" data-ipl="${i}" data-k="sets" type="number" min="0" value="${esc(l.sets == null ? '' : String(l.sets))}"><input class="input" data-ipl="${i}" data-k="reps" value="${esc(l.reps || '')}" placeholder="10"><input class="input" data-ipl="${i}" data-k="load" value="${esc(l.load || '')}" placeholder="kg"><button class="icon-btn" data-act="ipf-del-line" data-i="${i}" aria-label="Retirer">✕</button></div>`).join('')}
+<button class="btn dark small" data-act="ipf-add-line" style="align-self:flex-start">+ Ajouter un exercice</button>
+</div>
+<div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:150px">Nombre d’exercices<input class="input" type="number" min="0" id="ipf-ex" value="${F.exercises_count != null ? F.exercises_count : ''}" placeholder="${autoEx || ''}"></label><label class="field" style="flex:1;min-width:150px">Nombre de séries<input class="input" type="number" min="0" id="ipf-sets" value="${F.sets_count != null ? F.sets_count : ''}" placeholder="${autoSets || ''}"></label></div>
+<span class="t-12 c-muted">Laisse ces deux cases vides pour les calculer à partir des exercices.</span>
+<label class="field">Notes<textarea class="textarea" rows="2" id="ipf-notes" placeholder="Ressenti, douleurs, à retravailler…">${esc(F.notes || '')}</textarea></label>
+<div class="row between" style="gap:8px">${F.id ? '<button class="link-btn c-red" data-act="ip-sess-del">Supprimer la séance</button>' : '<span></span>'}<span class="row" style="gap:8px"><button class="btn dark small" data-act="ip-form-close">Annuler</button><button class="btn primary small" data-act="ip-sess-save">Enregistrer</button></span></div>
+<datalist id="dl-lib">${(C.lib || []).map((x) => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>
+</div></div>`;
+}
+function ipReadForm() {
+const F = S.coach.ipForm; if (!F) return;
+const v = (id) => { const e = document.getElementById(id); return e ? e.value : undefined; };
+if (v('ipf-date') !== undefined) F.session_date = v('ipf-date');
+if (v('ipf-status') !== undefined) F.status = v('ipf-status');
+if (v('ipf-notes') !== undefined) F.notes = v('ipf-notes');
+const ni = (x) => (x === undefined ? undefined : (x === '' ? null : Math.max(0, parseInt(x, 10) || 0)));
+if (v('ipf-ex') !== undefined) F.exercises_count = ni(v('ipf-ex'));
+if (v('ipf-sets') !== undefined) F.sets_count = ni(v('ipf-sets'));
+document.querySelectorAll('[data-ipl]').forEach((e) => { const l = F.lines[+e.dataset.ipl]; if (l) l[e.dataset.k] = e.dataset.k === 'sets' ? (e.value === '' ? null : parseInt(e.value, 10) || 0) : e.value; });
+}
+const IP_ACT = {
+async 'ip-new-client'() {
+const C = S.coach; const name = (document.getElementById('ip-new-name').value || '').trim(); if (!name) { toast('Indique le prénom du client.', true); return; }
+try { const c = await q(sb.from('ip_clients').insert({ name }).select('*').single()); C.ip.clients.push(c); C.ip.clients.sort((a, b) => a.name.localeCompare(b.name, 'fr')); C.ipSel = c.id; toast(`Fiche de ${name} créée`); render(); } catch (e) { /* toast */ }
+},
+'ip-open'(el) { S.coach.ipSel = el.dataset.id; render(); window.scrollTo(0, 0); },
+'ip-back'() { S.coach.ipSel = null; render(); },
+async 'ip-del-client'(el) {
+const C = S.coach; const c = C.ip.clients.find((x) => x.id === el.dataset.id); if (!c) return;
+const n = C.ip.sessions.filter((x) => x.client_id === c.id).length;
+if (!confirm(`Supprimer définitivement la fiche de ${c.name} ?\n\nSes packs et ses ${n} séance${n > 1 ? 's' : ''} seront effacés, sans retour possible.`)) return;
+try { await q(sb.from('ip_clients').delete().eq('id', c.id)); C.ip.clients = C.ip.clients.filter((x) => x !== c); C.ipSel = null; toast('Fiche supprimée'); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pack-new'(el) {
+const C = S.coach; const n = parseInt(document.getElementById('ip-pack-n').value, 10); const paid = document.getElementById('ip-pack-paid').checked;
+if (!(n > 0)) { toast('Nombre de séances invalide.', true); return; }
+try { const p = await q(sb.from('ip_packs').insert({ client_id: el.dataset.id, sessions_total: n, paid, paid_on: paid ? isoDay(new Date()) : null }).select('*').single()); C.ip.packs.push(p); toast(`Pack de ${n} séances créé`); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pack-paid'(el) {
+const C = S.coach; const p = C.ip.packs.find((x) => x.id === el.dataset.id); if (!p) return;
+try { await q(sb.from('ip_packs').update({ paid: true, paid_on: isoDay(new Date()) }).eq('id', p.id)); p.paid = true; toast('Pack marqué comme payé'); render(); } catch (e) { /* toast */ }
+},
+'ip-sess-new'(el) { const C = S.coach; C.ipForm = { id: null, client_id: C.ipSel, session_date: isoDay(new Date()), status: el.dataset.status || 'done', lines: [{ name: '', sets: null, reps: '', load: '' }], exercises_count: null, sets_count: null, notes: '' }; if (!C.lib) loadCoachExtras().then(render).catch(() => {}); render(); },
+'ip-sess-open'(el) { const C = S.coach; const x = C.ip.sessions.find((y) => y.id === el.dataset.id); if (!x) return; C.ipForm = { ...x, lines: (Array.isArray(x.lines) ? x.lines : []).map((l) => ({ ...l })), notes: x.notes || '' }; render(); },
+'ip-form-close'() { S.coach.ipForm = null; render(); },
+'ipf-add-line'() { ipReadForm(); S.coach.ipForm.lines.push({ name: '', sets: null, reps: '', load: '' }); render(); const r = document.querySelectorAll('[data-ipl][data-k=name]'); if (r.length) r[r.length - 1].focus(); },
+'ipf-del-line'(el) { ipReadForm(); S.coach.ipForm.lines.splice(+el.dataset.i, 1); render(); },
+async 'ip-sess-save'() {
+ipReadForm(); const C = S.coach; const F = C.ipForm; if (!F.session_date) { toast('Choisis une date.', true); return; }
+const lines = F.lines.filter((l) => (l.name || '').trim()).map((l) => ({ name: l.name.trim(), sets: l.sets == null ? null : l.sets, reps: (l.reps || '').trim(), load: (l.load || '').trim() }));
+const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null };
+if (row.status === 'planned') row.pack_id = null;
+else if (!F.pack_id || F.status !== 'done') {
+const st = ipState(F.client_id); const p = st.packs.find((pk) => st.done.filter((x) => x.pack_id === pk.id && x.id !== F.id).length < pk.sessions_total);
+row.pack_id = p ? p.id : null;
+}
+try {
+if (F.id) { await q(sb.from('ip_sessions').update(row).eq('id', F.id)); Object.assign(C.ip.sessions.find((x) => x.id === F.id), row); }
+else { const x = await q(sb.from('ip_sessions').insert(row).select('*').single()); C.ip.sessions.push(x); }
+C.ipForm = null; const st = ipState(row.client_id);
+toast(row.status === 'planned' ? 'Séance planifiée' : (row.pack_id ? `Séance enregistrée · reste ${st.left} séance${st.left > 1 ? 's' : ''} dans le pack` : 'Séance enregistrée (hors pack)'));
+render();
+} catch (e) { /* toast */ }
+},
+async 'ip-sess-del'() {
+const C = S.coach; const F = C.ipForm; if (!F || !F.id) return;
+if (!confirm('Supprimer définitivement cette séance ?')) return;
+try { await q(sb.from('ip_sessions').delete().eq('id', F.id)); C.ip.sessions = C.ip.sessions.filter((x) => x.id !== F.id); C.ipForm = null; toast('Séance supprimée'); render(); } catch (e) { /* toast */ }
+}
+};
+document.addEventListener('input', (ev) => {
+if (!ev.target.matches || !ev.target.matches('[data-ipl]')) return;
+let ex = 0, se = 0; document.querySelectorAll('[data-ipl][data-k=name]').forEach((e) => { if (e.value.trim()) { ex++; const s2 = document.querySelector(`[data-ipl="${e.dataset.ipl}"][data-k=sets]`); se += parseInt(s2 && s2.value, 10) || 0; } });
+const a = document.getElementById('ipf-ex'), b = document.getElementById('ipf-sets'); if (a) a.placeholder = ex || ''; if (b) b.placeholder = se || '';
+});
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-ip-client]')) return;
+const C = S.coach; const c = C.ip && C.ip.clients.find((x) => x.id === t.dataset.ipClient); if (!c) return;
+const f = t.dataset.f; const v = f === 'name' ? t.value.trim() : t.value;
+if (f === 'name' && !v) { toast('Le nom ne peut pas être vide.', true); t.value = c.name; return; }
+q(sb.from('ip_clients').update({ [f]: v || null }).eq('id', c.id)).then(() => { c[f] = v; edSaved(true); }).catch(() => edSaved(false));
+});
 const COACH2_ACT = {
 ...SD_ACT,
+...IP_ACT,
 async 'todo-go'(el) { if (el.dataset.ds) { openSessDetail({ ds: el.dataset.ds }); return; } if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
 async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
 'ed-tab'(el) { const C = S.coach; C.edTab = el.dataset.v; if (C.edTab === 'progs' && !C.ptpls) loadProgTemplates(); if (C.edTab !== 'progs' && C.ed && C.ed.tpl) { C.ed = null; loadEditor(); } render(); },
@@ -1851,6 +2003,7 @@ S.screen = to;
 if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); await signPhotos(S.photos.filter((r) => r.week_start === curWeek())); }
 if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
 if (S.role === 'coach' && to === 'programmes' && (!S.coach.ed || S.coach.ed.stu !== S.coach.stu)) loadEditor();
+if (S.role === 'coach' && to === 'presentiel') loadIp();
 if (S.role === 'coach' && to === 'activite') loadTodo().then(render).catch(() => {});
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
@@ -2005,7 +2158,7 @@ const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
 }
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk || (S.coach && S.coach.sd))) { S.lightbox = null; S.formAsk = null; S.diffAsk = false; if (S.coach) S.coach.sd = null; render(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk || (S.coach && (S.coach.sd || S.coach.ipForm)))) { S.lightbox = null; S.formAsk = null; S.diffAsk = false; if (S.coach) { S.coach.sd = null; S.coach.ipForm = null; } render(); } });
 /* ---------- démarrage ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
 const hadSw = !!navigator.serviceWorker.controller;
