@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '3 décembre · 0 h 05';
+const APP_VERSION = '3 décembre · 0 h 25';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1487,8 +1487,10 @@ const [sets, rems] = await Promise.all([
 dss.length ? q(sb.from('done_sets').select('*').in('done_session_id', dss.map((d) => d.id))) : [],
 dss.length ? q(sb.from('remarks').select('*').in('done_session_id', dss.map((d) => d.id))) : []
 ]);
+const cur = pss.filter((x) => x.program_id === prog.id);
+const lines = S.role === 'coach' && cur.length ? await q(sb.from('planned_lines').select('*').in('session_id', cur.map((x) => x.id)), true).catch(() => []) : [];
 if (!S.wr || S.wr.key !== progId) return;
-S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [] };
+S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [], lines: lines || [] };
 } catch (e) { S.wr = null; toast('Impossible de charger le récap.', true); }
 render();
 }
@@ -1532,7 +1534,7 @@ ${rems.map((r) => `<div class="sd-rem ${r.is_pain ? 'pain' : ''}">${r.is_pain ? 
 ${d.final_note ? `<div class="sd-rem">📝 ${esc(d.final_note)}</div>` : ''}
 </${isCoach ? 'button' : 'div'}>`;
 }).join('');
-return shell(`<div class="row between" style="gap:10px;align-items:flex-start"><span class="col"><span class="kicker">${isCoach ? esc(stu.nickname || '') + ' · ' : ''}Récap de la semaine</span><h2>${esc(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h2>${P ? `<span class="t-12 c-muted">Comparé à ${esc(D.prev.week_label)}</span>` : ''}</span><button class="icon-btn" data-act="wr-close" aria-label="Fermer">✕</button></div>
+return shell(`<div class="row between" style="gap:10px;align-items:flex-start"><span class="col"><span class="kicker">${isCoach ? esc(stu.nickname || '') + ' · ' : ''}Récap de la semaine</span><h2>${esc(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h2>${P ? `<span class="t-12 c-muted">Comparé à ${esc(D.prev.week_label)}</span>` : ''}</span><span class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${isCoach ? '<button class="btn primary small" data-act="wr-pdf">⬇ Enregistrer en PDF</button><button class="btn dark small" data-act="wr-xls">⬇ Excel</button>' : ''}<button class="icon-btn" data-act="wr-close" aria-label="Fermer">✕</button></span></div>
 <div class="sd-stats">
 ${stat('Séances', `${W.ds.length} / ${W.ps.length}`)}
 ${stat('Tonnage', fmt(Math.round(W.ton), 0) + ' kg', tp != null ? delta(tp, ' %') : '')}
@@ -1545,7 +1547,60 @@ ${ups.length ? `<div class="sd-line"><span class="t-14 t-strong">📈 Progressio
 ${downs.length ? `<div class="sd-line"><span class="t-14 t-strong">📉 En baisse (${downs.length})</span>${downs.slice(0, 6).map((x) => row(x, 'down')).join('')}</div>` : ''}
 <div class="sd-body"><span class="t-14 t-strong" style="margin-top:4px">Les séances</span>${sessHtml}</div>`);
 }
+function weekRecapDoc() {
+const D = S.wr.data; const W = weekAgg(D, D.prog.id); const P = D.prev ? weekAgg(D, D.prev.id) : null;
+const stu = S.coach.students.find((x) => x.id === D.stuId) || {}; const eff = stu.effort_scale === 'RPE' ? 'RPE' : 'RIR';
+const e = (x) => esc(x == null ? '' : String(x));
+const sd = (d) => (d >= 0 ? '+' : '') + fmt(d, 1);
+const ex = Object.entries(W.best).map(([k, b]) => ({ b, pb: P && P.best[k] })).filter((x) => x.pb);
+const sessions = W.ps.map((p) => {
+const d = D.dss.find((y) => y.planned_session_id === p.id);
+const lines = (D.lines || []).filter((l) => l.session_id === p.id).sort((a, b) => a.position - b.position);
+if (!d) return `<section><h3>${e(p.name)} <span class="muted">— pas faite</span></h3></section>`;
+const sets = D.sets.filter((x) => x.done_session_id === d.id);
+const used = new Set();
+const rowsFor = (l) => { const ls = sets.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0)); ls.forEach((x) => used.add(x.id)); const plan = [l.sets ? l.sets + ' × ' + (l.reps || '?') : (l.reps || ''), l.effort_target ? eff + ' ' + l.effort_target : '', l.imposed_load ? l.imposed_load + (/kg|%/i.test(l.imposed_load) ? '' : ' kg') : '', l.tempo ? 'tempo ' + l.tempo : '', l.rest ? 'repos ' + l.rest : ''].filter(Boolean).join(' · ');
+if (!ls.length) return `<tr><td>${e(l.exercise)}${l.set_type ? ' <i>(' + e(l.set_type) + ')</i>' : ''}</td><td>${e(plan)}</td><td colspan="5" class="muted">Pas noté</td></tr>`;
+return ls.map((x, i) => `<tr class="${x.failed ? 'fail' : ''}">${i ? '<td></td><td></td>' : `<td rowspan="1">${e(l.exercise)}${l.set_type ? ' <i>(' + e(l.set_type) + ')</i>' : ''}</td><td>${e(plan)}</td>`}<td>${e(x.label || ('Série ' + (x.set_number || i + 1)))}</td><td>${x.load_kg != null ? fmt(num(x.load_kg)) + ' kg' : '—'}</td><td>${e(x.reps)}</td><td>${e(x.effort)}</td><td>${x.failed ? 'Échec' : ''}</td></tr>`).join(''); };
+const main = lines.map(rowsFor).join('');
+const extra = sets.filter((x) => !used.has(x.id)).map((x) => `<tr class="${x.failed ? 'fail' : ''}"><td>${e(x.exercise)}</td><td class="muted">hors programme</td><td>${e(x.label || ('Série ' + (x.set_number || '')))}</td><td>${x.load_kg != null ? fmt(num(x.load_kg)) + ' kg' : '—'}</td><td>${e(x.reps)}</td><td>${e(x.effort)}</td><td>${x.failed ? 'Échec' : ''}</td></tr>`).join('');
+const ton = sets.filter((x) => !x.failed && num(x.load_kg) > 0 && x.reps > 0).reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
+const rems = D.rems.filter((r) => r.done_session_id === d.id);
+return `<section><h3>${e(p.name)}</h3><p class="muted">${e(dtFr(d.performed_at))}${d.duration_s ? ' · ' + Math.round(d.duration_s / 60) + ' min' : ''} · ${fmt(Math.round(ton), 0)} kg${d.readiness ? ' · forme ' + d.readiness + '/10' : ''}${d.difficulty ? ' · difficulté ' + d.difficulty + '/10' : ''}</p>
+<table><thead><tr><th>Exercice</th><th>Prévu</th><th>Série</th><th>Charge</th><th>Reps</th><th>${eff}</th><th></th></tr></thead><tbody>${main}${extra}</tbody></table>
+${rems.map((r) => `<p class="${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️ Douleur' : '💬 Remarque'}${r.exercise ? ' (' + e(r.exercise) + ')' : ''} : ${e(r.body)}</p>`).join('')}
+${d.final_note ? `<p>📝 Mot de fin de séance : ${e(d.final_note)}</p>` : ''}</section>`;
+}).join('');
+const st = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
+return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Récap ${e(stu.nickname)} ${e(D.prog.week_label)}</title><style>
+@page{size:A4;margin:14mm}body{font-family:Inter,Arial,sans-serif;color:#1d1838;font-size:11pt;margin:0}
+header{border-bottom:3px solid #7A68C8;padding-bottom:8px;margin-bottom:12px}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:9pt}
+h1{margin:4px 0 2px;font-size:20pt}h2{font-size:13pt;margin:16px 0 6px;color:#3A1C7A}h3{font-size:12pt;margin:0 0 2px}
+.muted{color:#6b6585}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.stats div{border:1px solid #ddd6f5;border-radius:8px;padding:6px 8px}.stats span{display:block;font-size:9pt;color:#6b6585}.stats b{font-size:13pt}
+table{width:100%;border-collapse:collapse;margin:6px 0;font-size:10pt}th{text-align:left;background:#efeafd;padding:4px 6px}td{padding:3px 6px;border-bottom:1px solid #eee}tr.fail td{color:#b3261e}
+section{break-inside:avoid;margin:14px 0;padding-top:4px}.up{color:#1b7f4b;font-weight:700}.down{color:#b3261e;font-weight:700}.pain{color:#b3261e}p{margin:4px 0}
+</style></head><body>
+<header><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1><span class="muted">Récap de la semaine${P ? ' · comparé à ' + e(D.prev.week_label) : ''} · édité le ${e(new Date().toLocaleDateString('fr-FR'))}</span></header>
+<div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` (${sd((W.ton - P.ton) / P.ton * 100)} %)` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée totale', Math.round(W.dur / 60) + ' min')}${st('Forme moyenne', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moyenne', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}</div>
+${ex.length ? `<h2>Évolution par exercice (meilleure série)</h2><table><thead><tr><th>Exercice</th><th>${e(D.prev.week_label)}</th><th>${e(D.prog.week_label)}</th><th>1RM estimé</th></tr></thead><tbody>${ex.sort((a, b) => (b.b.v - b.pb.v) - (a.b.v - a.pb.v)).map((x) => { const d = x.b.v - x.pb.v; return `<tr><td>${e(x.b.name)}</td><td>${fmt(x.pb.load)} kg × ${x.pb.reps}</td><td>${fmt(x.b.load)} kg × ${x.b.reps}</td><td class="${d > 0.4 ? 'up' : (d < -0.4 ? 'down' : '')}">${Math.abs(d) <= 0.4 ? '=' : sd(d) + ' kg'}</td></tr>`; }).join('')}</tbody></table>` : ''}
+<h2>Détail des séances</h2>${sessions}
+</body></html>`;
+}
 const WR_ACT = {
+'wr-pdf'() {
+if (!S.wr || !S.wr.data) return;
+const html = weekRecapDoc(); const f = document.createElement('iframe');
+f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
+f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression impossible sur cet appareil.', true); } setTimeout(() => f.remove(), 60000); }, 400);
+toast('Choisis « Enregistrer au format PDF » dans la fenêtre d’impression');
+},
+async 'wr-xls'(el) {
+const D = S.wr && S.wr.data; if (!D) return; const stu = S.coach.students.find((x) => x.id === D.stuId) || {};
+el.disabled = true;
+try { const txt = await buildExport(D.stuId, [D.prog]); downloadText(`${norm(stu.nickname || 'eleve').replace(/[^a-z0-9]+/g, '-')}_recap_${norm(D.prog.week_label).replace(/[^a-z0-9]+/g, '-')}.csv`, txt); toast('Fichier Excel téléchargé'); } catch (e) { toast('Export impossible, réessaie.', true); }
+el.disabled = false;
+},
 'wr-open'(el) { if (S.role === 'coach') openWeekRecap(el.dataset.stu, el.dataset.prog); else if (S.cur) openWeekRecap(S.me.id, S.cur.id); },
 'wr-close'() { S.wr = null; render(); },
 'wr-close-bg'(el, ev) { if (ev && ev.target !== el) return; S.wr = null; render(); }
