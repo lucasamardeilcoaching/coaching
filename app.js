@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '2 décembre · 23 h 10';
+const APP_VERSION = '3 décembre · 0 h 05';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -414,8 +414,9 @@ if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
-$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '') + (S.role === 'coach' && S.coach.ipForm ? viewIpForm() : '');
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.wr ? viewWeekRecap() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '') + (S.role === 'coach' && S.coach.ipForm ? viewIpForm() : '');
 afterRender();
+if (S.role === 'student' && S.me && S.screen === 'accueil' && S.cur && !S.wr && S.sessions.length && !nextSession() && !store.get('lac_wr_' + S.cur.id, '')) { store.set('lac_wr_' + S.cur.id, '1'); openWeekRecap(S.me.id, S.cur.id); }
 }
 function afterRender() {
 const chat = document.getElementById('chat-end');
@@ -474,7 +475,7 @@ ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span cl
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
 ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
-${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p></div>` : ''}
+${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
 ${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
 <button class="tap card row" data-act="go" data-to="records" style="flex-direction:row;min-height:56px">${svg('M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3', 22, '#B8A6FF')}<span class="grow t-14 t-strong">Mes records</span><span class="t-13 c-muted">${S.records.length} exercices →</span></button>
@@ -766,7 +767,8 @@ else if (S.screen === 'compte') body = viewCompte();
 else if (S.screen === 'programmes') body = viewEditor();
 else if (S.screen === 'presentiel') body = viewPresentiel();
 else body = viewCoachActivite();
-return body + nav([['activite', 'Activité', ICON.pulse], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['presentiel', 'Présentiel', ICON.lift], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
+const wdn = C.todo ? C.todo.items.filter((i) => i.type === 'weekdone' && i.fresh).length : 0;
+return body + nav([['activite', 'Activité', ICON.pulse, wdn || ''], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['presentiel', 'Présentiel', ICON.lift], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
 }
 function studentPick() {
 const C = S.coach;
@@ -794,7 +796,7 @@ ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinn
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
-<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<button class="list-row tap sd-row" data-act="sd-open" data-ps="${s.planned_session_id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}${s.difficulty ? ` · <span class="c-lilac">difficulté ${s.difficulty}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+<div class="card" style="gap:0"><div class="row between" style="margin-bottom:6px;gap:8px"><h2>Séances de la semaine</h2>${d.prog && d.summary.some((s) => s.lines_done) ? `<button class="btn dark small" data-act="wr-open" data-stu="${C.stu}" data-prog="${d.prog.id}">Récap de la semaine</button>` : ''}</div>${d.summary.length ? d.summary.map((s, i) => `<button class="list-row tap sd-row" data-act="sd-open" data-ps="${s.planned_session_id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}${s.difficulty ? ` · <span class="c-lilac">difficulté ${s.difficulty}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
 ${viewOneRmCoach(d, stu)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
@@ -1199,6 +1201,18 @@ const pubLatest = Object.values(latest).filter((p) => weekStatus(p).key === 'pub
 const summ = pubLatest.length ? await q(sb.from('v_session_summary').select('student_id,week_order,lines_done,lines_total').in('student_id', pubLatest.map((p) => p.student_id)), true).catch(() => []) : [];
 const nick = (id) => (C.students.find((s) => s.id === id) || {}).nickname || '';
 const items = [];
+try {
+const lp = Object.values(latest).filter((p) => weekStatus(p).key === 'pub');
+const wps = lp.length ? await q(sb.from('planned_sessions').select('id,program_id').in('program_id', lp.map((p) => p.id)), true) : [];
+const wds = wps.length ? await q(sb.from('done_sessions').select('planned_session_id,performed_at,duration_s,tonnage_kg,readiness,difficulty').in('planned_session_id', wps.map((x) => x.id)), true) : [];
+lp.forEach((p) => {
+const ps = wps.filter((x) => x.program_id === p.id); if (!ps.length) return;
+const ds = ps.map((x) => wds.find((d) => d.planned_session_id === x.id && d.duration_s)); if (ds.some((d) => !d)) return;
+const at = ds.reduce((a, d) => (d.performed_at > a ? d.performed_at : a), '');
+const ton = ds.reduce((a, d) => a + (num(d.tonnage_kg) || 0), 0); const fs = ds.filter((d) => d.readiness).map((d) => d.readiness);
+items.push({ type: 'weekdone', wr: p.id, stu: p.student_id, at, fresh: at >= since, title: `Semaine ${p.week_label} terminée 🎉`, text: `${ds.length} séance${ds.length > 1 ? 's' : ''} · ${fmt(Math.round(ton), 0)} kg soulevés${fs.length ? ' · forme moyenne ' + fmt(fs.reduce((a, b) => a + b, 0) / fs.length, 1) + '/10' : ''} · voir le récap complet`, go: 'eleves' });
+});
+} catch (e) { /* non bloquant */ }
 (pains || []).forEach((r) => items.push({ type: 'pain', stu: dsStu[r.done_session_id], at: r.created_at, title: `Douleur signalée · ${r.exercise}`, text: r.body, go: 'eleves' }));
 Object.entries(C.threads).forEach(([sid, th]) => { const un = th.filter((m) => m.author === 'student' && !m.read_at); if (un.length) items.push({ type: 'msg', stu: sid, at: un[un.length - 1].created_at, title: `${un.length} message${un.length > 1 ? 's' : ''} non lu${un.length > 1 ? 's' : ''}`, text: un[un.length - 1].body, go: 'cmessages' }); });
 (dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', ds: d.id, stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${d.readiness ? formTxt(d.readiness) + ' · ' : ''}${d.difficulty ? diffTxt(d.difficulty) + ' · ' : ''}${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
@@ -1215,17 +1229,17 @@ if (rows.length && rows.every((r) => Number(r.lines_done) > 0)) items.push({ typ
 }
 });
 items.forEach((it) => { it.nick = nick(it.stu); });
-const order = { pain: 0, msg: 1, week: 2, done: 3, photo: 4 };
+const order = { weekdone: 0, pain: 1, msg: 2, week: 3, done: 4, photo: 5 };
 items.sort((a, b) => (order[a.type] - order[b.type]) || String(b.at).localeCompare(String(a.at)));
 C.todo = { since, items };
 }
 function viewTodo() {
 const T = S.coach.todo;
 if (!T) return '<div class="card"><div class="boot" style="min-height:80px"><div class="spinner"></div></div></div>';
-const icon = { pain: '⚠️', msg: '💬', done: '✅', photo: '📷', week: '🗓️' };
+const icon = { pain: '⚠️', msg: '💬', done: '✅', photo: '📷', week: '🗓️', weekdone: '🏁' };
 return `<div class="card accent todo">
 <div class="row between"><span class="col"><h2>À traiter</h2><span class="t-12 c-muted">Depuis le ${dtFr(T.since)}</span></span>${T.items.some((i) => i.type !== 'week' && i.type !== 'msg') ? '<button class="btn dark small" data-act="todo-seen">Tout marquer comme vu</button>' : ''}</div>
-${T.items.length ? T.items.map((it) => `<button class="tap todo-item ${it.type}" data-act="todo-go" data-stu="${it.stu || ''}" data-to="${it.go}" ${it.ds ? `data-ds="${it.ds}"` : ''}><span class="todo-ic" aria-hidden="true">${icon[it.type]}</span><span class="col grow"><span class="t-14 t-strong">${esc(it.nick)} · ${esc(it.title)}</span>${it.text ? `<span class="t-13 c-muted todo-txt">${esc(it.text)}</span>` : ''}</span>${it.at ? `<span class="t-12 c-muted" style="white-space:nowrap">${dtFr(it.at)}</span>` : ''}</button>`).join('') : '<p class="empty" style="margin:0">Rien à traiter : tout est à jour 👌</p>'}
+${T.items.length ? T.items.map((it) => `<button class="tap todo-item ${it.type}" data-act="todo-go" data-stu="${it.stu || ''}" data-to="${it.go}" ${it.ds ? `data-ds="${it.ds}"` : ''} ${it.wr ? `data-wr="${it.wr}"` : ''}><span class="todo-ic" aria-hidden="true">${icon[it.type]}</span><span class="col grow"><span class="t-14 t-strong">${esc(it.nick)} · ${esc(it.title)}</span>${it.text ? `<span class="t-13 c-muted todo-txt">${esc(it.text)}</span>` : ''}</span>${it.at ? `<span class="t-12 c-muted" style="white-space:nowrap">${dtFr(it.at)}</span>` : ''}</button>`).join('') : '<p class="empty" style="margin:0">Rien à traiter : tout est à jour 👌</p>'}
 </div>`;
 }
 /* ----- semaine précédente & charge proposée ----- */
@@ -1459,6 +1473,83 @@ const v = t.value.trim(); const C = S.coach; const x = (C.ptpls || []).find((y) 
 if (!v) { toast('Le nom ne peut pas être vide.', true); return; }
 q(sb.from('prog_templates').update({ name: v }).eq('id', t.dataset.ptplName)).then(() => { if (x) x.name = v; edSaved(true); }).catch(() => edSaved(false));
 });
+/* ----- récap de la semaine (élève + coach) ----- */
+const e1rm = (l, r) => (r <= 1 ? l : l * (1 + r / 30));
+async function openWeekRecap(stuId, progId) {
+S.wr = { key: progId, data: null }; render();
+try {
+const prog = await q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,cycle_len').eq('id', progId).maybeSingle());
+const prev = (await q(sb.from('programs').select('id,week_label,week_order').eq('student_id', stuId).eq('archived', false).lt('week_order', prog.week_order).order('week_order', { ascending: false }).limit(1)))[0] || null;
+const pids = [prog.id].concat(prev ? [prev.id] : []);
+const pss = await q(sb.from('planned_sessions').select('id,name,position,program_id').in('program_id', pids).order('position'));
+const dss = pss.length ? await q(sb.from('done_sessions').select('*').in('planned_session_id', pss.map((x) => x.id))) : [];
+const [sets, rems] = await Promise.all([
+dss.length ? q(sb.from('done_sets').select('*').in('done_session_id', dss.map((d) => d.id))) : [],
+dss.length ? q(sb.from('remarks').select('*').in('done_session_id', dss.map((d) => d.id))) : []
+]);
+if (!S.wr || S.wr.key !== progId) return;
+S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [] };
+} catch (e) { S.wr = null; toast('Impossible de charger le récap.', true); }
+render();
+}
+function weekAgg(D, progId) {
+const ps = D.pss.filter((x) => x.program_id === progId);
+const ds = ps.map((x) => D.dss.find((d) => d.planned_session_id === x.id)).filter(Boolean);
+const ids = new Set(ds.map((d) => d.id)); const sets = D.sets.filter((x) => ids.has(x.done_session_id) && x.reps > 0);
+const ok = sets.filter((x) => !x.failed && num(x.load_kg) > 0 && x.reps <= 40);
+const ton = ok.reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
+const best = {}; ok.forEach((x) => { const k = norm(x.exercise || ''); const v = e1rm(num(x.load_kg), x.reps); if (!best[k] || v > best[k].v || (v === best[k].v && num(x.load_kg) > best[k].load)) best[k] = { v, load: num(x.load_kg), reps: x.reps, name: (x.exercise || '').trim() }; });
+const avg = (f) => { const v = ds.map((d) => d[f]).filter((y) => y); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+return { ps, ds, sets, ton, best, dur: ds.reduce((a, d) => a + (d.duration_s || 0), 0), form: avg('readiness'), diff: avg('difficulty') };
+}
+function viewWeekRecap() {
+const D = S.wr.data; const isCoach = S.role === 'coach';
+const shell = (inner) => `<div class="form-ask sd-wrap" role="dialog" aria-modal="true" aria-label="Récap de la semaine" data-act="wr-close-bg"><div class="form-card sd-card wr-card">${inner}</div></div>`;
+if (!D) return shell('<div class="boot" style="min-height:160px"><div class="spinner"></div></div>');
+const W = weekAgg(D, D.prog.id); const P = D.prev ? weekAgg(D, D.prev.id) : null;
+const stu = isCoach ? (S.coach.students.find((x) => x.id === D.stuId) || {}) : S.me;
+const pct = (a, b) => (b ? Math.round((a - b) / b * 100) : null);
+const delta = (v, unit = '') => (v == null || v === 0 ? '' : `<em class="${v > 0 ? 'up' : (v < 0 ? 'down' : '')}">${v > 0 ? '+' : ''}${typeof v === 'number' && !Number.isInteger(v) ? fmt(v, 1) : v}${unit}</em>`);
+const stat = (l, v, d) => `<div><span>${l}</span><strong>${v}</strong>${d ? `<small>${d}</small>` : ''}</div>`;
+const tp = P ? pct(W.ton, P.ton) : null;
+const ex = Object.entries(W.best).map(([k, b]) => { const pb = P && P.best[k]; return { k, b, pb, d: pb ? b.v - pb.v : null }; });
+const ups = ex.filter((x) => x.d != null && x.d > 0.4).sort((a, b) => b.d - a.d);
+const downs = ex.filter((x) => x.d != null && x.d < -0.4).sort((a, b) => a.d - b.d);
+const setStr = (b) => `${fmt(b.load)} kg × ${b.reps}`;
+const row = (x, cls) => `<div class="wr-prog ${cls}"><span class="col grow"><span class="t-14 t-strong">${esc(x.b.name)}</span><span class="t-12 c-muted">${setStr(x.pb)} → <strong>${setStr(x.b)}</strong></span></span><span class="wr-d ${cls}">${x.d > 0 ? '↑ +' : '↓ '}${fmt(x.d, 1)} kg</span></div>`;
+const sessHtml = W.ps.map((p) => {
+const d = D.dss.find((y) => y.planned_session_id === p.id);
+if (!d) return `<div class="sd-line"><div class="row between"><span class="t-14 t-strong">${esc(p.name)}</span><span class="tag todo">Pas faite</span></div></div>`;
+const ss = D.sets.filter((x) => x.done_session_id === d.id && x.reps > 0);
+const ok = ss.filter((x) => !x.failed && num(x.load_kg) > 0);
+const ton = ok.reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
+const byEx = {}; ss.forEach((x) => { const k = norm(x.exercise || ''); (byEx[k] = byEx[k] || []).push(x); });
+const rems = D.rems.filter((r) => r.done_session_id === d.id);
+return `<${isCoach ? `button class="sd-line tap wr-sess" data-act="sd-open" data-ds="${d.id}"` : 'div class="sd-line"'}>
+<div class="row between" style="gap:8px"><span class="col grow"><span class="t-14 t-strong">${esc(p.name)}</span><span class="t-12 c-muted">${dtFr(d.performed_at)}${d.duration_s ? ' · ' + Math.round(d.duration_s / 60) + ' min' : ''} · ${fmt(Math.round(ton), 0)} kg${d.readiness ? ' · forme ' + d.readiness + '/10' : ''}${d.difficulty ? ' · difficulté ' + d.difficulty + '/10' : ''}</span></span>${isCoach ? '<span class="c-lilac t-12" style="white-space:nowrap">Détail ›</span>' : ''}</div>
+<div class="wr-ex">${Object.values(byEx).map((xs) => { const k = norm(xs[0].exercise || ''); const okx = xs.filter((x) => !x.failed && num(x.load_kg) > 0); const b = okx.sort((a, c) => e1rm(num(c.load_kg), c.reps) - e1rm(num(a.load_kg), a.reps))[0]; const pb = P && P.best[k]; const dd = b && pb ? e1rm(num(b.load_kg), b.reps) - pb.v : null; return `<span class="wr-chip"><span>${esc((xs[0].exercise || 'Exercice').trim())}</span><strong>${b ? setStr({ load: num(b.load_kg), reps: b.reps }) : '—'}</strong><small>${xs.length} série${xs.length > 1 ? 's' : ''}${dd != null && Math.abs(dd) > 0.4 ? ` · <em class="${dd > 0 ? 'up' : 'down'}">${dd > 0 ? '↑' : '↓'}</em>` : ''}</small></span>`; }).join('')}</div>
+${rems.map((r) => `<div class="sd-rem ${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️ Douleur' : '💬'}${r.exercise ? ' (' + esc(r.exercise) + ')' : ''} : ${esc(r.body)}</div>`).join('')}
+${d.final_note ? `<div class="sd-rem">📝 ${esc(d.final_note)}</div>` : ''}
+</${isCoach ? 'button' : 'div'}>`;
+}).join('');
+return shell(`<div class="row between" style="gap:10px;align-items:flex-start"><span class="col"><span class="kicker">${isCoach ? esc(stu.nickname || '') + ' · ' : ''}Récap de la semaine</span><h2>${esc(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h2>${P ? `<span class="t-12 c-muted">Comparé à ${esc(D.prev.week_label)}</span>` : ''}</span><button class="icon-btn" data-act="wr-close" aria-label="Fermer">✕</button></div>
+<div class="sd-stats">
+${stat('Séances', `${W.ds.length} / ${W.ps.length}`)}
+${stat('Tonnage', fmt(Math.round(W.ton), 0) + ' kg', tp != null ? delta(tp, ' %') : '')}
+${stat('Séries', W.sets.length, P ? delta(W.sets.length - P.sets.length) : '')}
+${stat('Durée', W.dur ? `${Math.floor(W.dur / 3600) ? Math.floor(W.dur / 3600) + ' h ' : ''}${pad2(Math.round((W.dur % 3600) / 60))} min` : '—')}
+${W.form != null ? stat('Forme moy.', fmt(W.form, 1) + '/10', P && P.form != null ? delta(Math.round((W.form - P.form) * 10) / 10) : '') : ''}
+${W.diff != null ? stat('Difficulté moy.', fmt(W.diff, 1) + '/10', P && P.diff != null ? delta(Math.round((W.diff - P.diff) * 10) / 10) : '') : ''}
+</div>
+${ups.length ? `<div class="sd-line"><span class="t-14 t-strong">📈 Progressions (${ups.length})</span>${ups.slice(0, 8).map((x) => row(x, 'up')).join('')}<span class="t-12 c-muted">Écart de 1RM estimé sur la meilleure série, par rapport à ${esc(D.prev.week_label)}.</span></div>` : (P ? '<div class="sd-line"><span class="t-14 t-strong">📈 Progressions</span><span class="t-13 c-muted">Pas de hausse sur la meilleure série cette semaine.</span></div>' : '')}
+${downs.length ? `<div class="sd-line"><span class="t-14 t-strong">📉 En baisse (${downs.length})</span>${downs.slice(0, 6).map((x) => row(x, 'down')).join('')}</div>` : ''}
+<div class="sd-body"><span class="t-14 t-strong" style="margin-top:4px">Les séances</span>${sessHtml}</div>`);
+}
+const WR_ACT = {
+'wr-open'(el) { if (S.role === 'coach') openWeekRecap(el.dataset.stu, el.dataset.prog); else if (S.cur) openWeekRecap(S.me.id, S.cur.id); },
+'wr-close'() { S.wr = null; render(); },
+'wr-close-bg'(el, ev) { if (ev && ev.target !== el) return; S.wr = null; render(); }
+};
 /* ----- détail d'une séance (coach) ----- */
 async function openSessDetail({ ds, ps }) {
 const C = S.coach; const key = ds || ps; C.sd = { key, data: null }; render();
@@ -1667,7 +1758,7 @@ q(sb.from('ip_clients').update({ [f]: v || null }).eq('id', c.id)).then(() => { 
 const COACH2_ACT = {
 ...SD_ACT,
 ...IP_ACT,
-async 'todo-go'(el) { if (el.dataset.ds) { openSessDetail({ ds: el.dataset.ds }); return; } if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
+async 'todo-go'(el) { if (el.dataset.wr) { openWeekRecap(el.dataset.stu, el.dataset.wr); return; } if (el.dataset.ds) { openSessDetail({ ds: el.dataset.ds }); return; } if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
 async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
 'ed-tab'(el) { const C = S.coach; C.edTab = el.dataset.v; if (C.edTab === 'progs' && !C.ptpls) loadProgTemplates(); if (C.edTab !== 'progs' && C.ed && C.ed.tpl) { C.ed = null; loadEditor(); } render(); },
 ...PTPL_ACT,
@@ -2071,6 +2162,7 @@ try { await q(sb.from('one_rm').delete().eq('id', r.id)); d.oneRm = d.oneRm.filt
 },
 async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else if (S.screen === 'programmes') loadEditor(); else { render(); await markRead(); render(); } },
 ...ED_ACT,
+...WR_ACT,
 ...COACH2_ACT
 };
 $app.addEventListener('click', (ev) => {
@@ -2158,7 +2250,7 @@ const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
 }
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk || (S.coach && (S.coach.sd || S.coach.ipForm)))) { S.lightbox = null; S.formAsk = null; S.diffAsk = false; if (S.coach) { S.coach.sd = null; S.coach.ipForm = null; } render(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk || S.wr || (S.coach && (S.coach.sd || S.coach.ipForm)))) { if (S.coach && S.coach.sd && S.wr) { S.coach.sd = null; render(); return; } S.lightbox = null; S.formAsk = null; S.diffAsk = false; S.wr = null; if (S.coach) { S.coach.sd = null; S.coach.ipForm = null; } render(); } });
 /* ---------- démarrage ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
 const hadSw = !!navigator.serviceWorker.controller;
