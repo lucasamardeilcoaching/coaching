@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '2 décembre · 0 h 05';
+const APP_VERSION = '2 décembre · 13 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -140,7 +140,7 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
 const progIds = progs.map((p) => p.id);
 const [pss, recs, best, msgs, orm] = await Promise.all([
@@ -848,7 +848,7 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,status,coach_message,published_at,publish_at').eq('student_id', stu).eq('archived', false).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at').eq('student_id', stu).eq('archived', false).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
 C.ed.progs = progs || [];
 if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) C.ed.pid = C.ed.progs[0] ? C.ed.progs[0].id : null;
@@ -865,11 +865,13 @@ const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('sess
 const done = ids.length ? await q(sb.from('done_sessions').select('planned_session_id').in('planned_session_id', ids), true).catch(() => []) : [];
 if (ed.pid !== pid) return;
 ed.sessions = ss.sort((a, b) => a.position - b.position).map((s) => ({ ...s, done: done.some((d) => d.planned_session_id === s.id), lines: lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position) }));
+if (ed.tpl) { ed.prev = null; return; }
 await loadPrevPerf().catch((e) => { console.error(e); ed.prev = null; });
 }
 function viewEditor() {
 const C = S.coach; const ed = C.ed; const stu = C.students.find((s) => s.id === C.stu);
-const tabs = `<div class="seg" role="tablist" style="max-width:520px">${[['weeks', 'Semaines'], ['lib', 'Bibliothèque'], ['tpl', 'Modèles']].map(([k, l]) => `<button role="tab" class="${(C.edTab || 'weeks') === k ? 'on' : ''}" data-act="ed-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+const tabs = `<div class="seg" role="tablist" style="max-width:640px">${[['weeks', 'Semaines'], ['progs', 'Programmes types'], ['lib', 'Bibliothèque'], ['tpl', 'Modèles']].map(([k, l]) => `<button role="tab" class="${(C.edTab || 'weeks') === k ? 'on' : ''}" data-act="ed-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+if (C.edTab === 'progs') return `<div class="screen ed"><div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}${C.ed && C.ed.tpl ? viewTplEditor() : viewProgTemplates()}</div>`;
 if (C.edTab === 'lib') return `<div class="screen ed"><div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}${viewLibrary()}</div>`;
 if (C.edTab === 'tpl') return `<div class="screen ed"><div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}${viewTemplates()}</div>`;
 const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Programmes</h1></div>${tabs}<div class="row" style="flex-wrap:wrap;gap:10px">${studentPick()}<button class="btn dark small" data-act="ed-new-all">+ Nouvelle semaine pour tous les élèves</button></div>`;
@@ -877,7 +879,7 @@ if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
 const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${statusTag(w)}</button>`).join('')}</div>`;
-const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
+const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
 const ws = weekStatus(p); const pub = ws.key === 'pub';
 const scale = stu.effort_scale === 'RPE' ? 'RPE' : 'RIR'; const step = Number(C.me && C.me.load_step) || 2.5;
@@ -888,7 +890,8 @@ ${head}
 <div class="card ed-weekcard">
 <div class="row between" style="flex-wrap:wrap;gap:10px">
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
-<label class="field" style="flex:0 0 172px">Semaine du bloc<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${[1, 2, 3, 4].map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / 4</option>`).join('')}</select></label>
+<label class="field" style="flex:0 0 172px">Semaine du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${Array.from({ length: cycLen(p) }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / ${cycLen(p)}</option>`).join('')}</select></label>
+<label class="field" style="flex:0 0 130px">Durée du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="cycle_len">${[4, 8, 12].map((n) => `<option value="${n}" ${cycLen(p) === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></label>
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 ${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`}
@@ -950,7 +953,7 @@ if (typed == null || !typed.trim()) { render(); return; }
 const o = document.createElement('option'); o.value = typed.trim(); el.appendChild(o); el.value = typed.trim();
 }
 let v = el.type === 'checkbox' ? el.checked : el.value.trim();
-if (f === 'sets' || f === 'block_week') v = v === '' ? null : (parseInt(v, 10) || null);
+if (f === 'sets' || f === 'block_week' || f === 'cycle_len') v = v === '' ? null : (parseInt(v, 10) || null);
 else if (f === 'warmup') v = textToWarm(v);
 else if (typeof v === 'string' && v === '' && f !== 'exercise' && f !== 'name' && f !== 'week_label') v = null;
 if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce champ ne peut pas être vide.', true); return; }
@@ -968,7 +971,7 @@ if (Object.keys(patch).length) { await q(sb.from('planned_lines').update(patch).
 if (el.tagName === 'SELECT' || f === 'exercise') render();
 }
 else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
-else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'week_label' || f === 'block_week') render(); }
+else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'cycle_len' && p && v && p.block_week > v) { p.block_week = v; await q(sb.from('programs').update({ block_week: v }).eq('id', id)); } if (f === 'week_label' || f === 'block_week' || f === 'cycle_len') render(); }
 edSaved(true);
 } catch (e) { edSaved(false); }
 }
@@ -990,7 +993,7 @@ const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
 if (!label) return;
 if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
 try {
-const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(ed.progs[0]));
+const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(ed.progs[0]), cycLen(ed.progs[0]));
 toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
@@ -1154,8 +1157,9 @@ if (p.publish_at && p.publish_at <= nowIso()) return { key: 'pub', label: 'Publi
 if (p.publish_at) return { key: 'sched', label: 'Programmé' };
 return { key: 'draft', label: 'Brouillon' };
 }
-const nextBlock = (p) => (p && p.block_week ? (p.block_week % 4) + 1 : null);
-const blockPill = (p) => (p && p.block_week ? `<span class="blk">Semaine ${p.block_week} / 4</span>` : '');
+const cycLen = (p) => Number(p && p.cycle_len) || 4;
+const nextBlock = (p) => (p && p.block_week ? (p.block_week % cycLen(p)) + 1 : null);
+const blockPill = (p) => (p && p.block_week ? `<span class="blk">Semaine ${p.block_week} / ${cycLen(p)}</span>` : '');
 const wkKicker = (p) => (p.block_week ? `${esc(p.week_label)} ${blockPill(p)}` : 'Semaine ' + esc(p.week_label));
 const statusTag = (p) => { const w = weekStatus(p); return `<span class="tag ${w.key === 'pub' ? 'todo' : (w.key === 'sched' ? 'run' : 'done')}">${w.label}</span>`; };
 const dtFr = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -1182,7 +1186,7 @@ const [pains, dss, photos, progs] = await Promise.all([
 q(sb.from('remarks').select('id,done_session_id,exercise,body,created_at').eq('is_pain', true).gte('created_at', since).order('created_at', { ascending: false }), true).catch(() => []),
 q(sb.from('done_sessions').select('id,student_id,planned_session_id,performed_at,duration_s,tonnage_kg,readiness,difficulty').gte('performed_at', since).order('performed_at', { ascending: false }), true).catch(() => []),
 q(sb.from('photo_checks').select('student_id,week_start,taken_at').gte('taken_at', since), true).catch(() => []),
-q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,status,publish_at').in('student_id', ids).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => [])
+q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,cycle_len,status,publish_at').in('student_id', ids).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => [])
 ]);
 const psIds = [...new Set((dss || []).map((d) => d.planned_session_id).filter(Boolean))];
 const pss = psIds.length ? await q(sb.from('planned_sessions').select('id,name').in('id', psIds), true).catch(() => []) : [];
@@ -1282,8 +1286,8 @@ ed.sessions.forEach((s) => s.lines.forEach((l) => { const sg = suggestLoad(l, pr
 return out;
 }
 /* ----- copie de semaine (un ou tous les élèves) ----- */
-async function copyProgram(stuId, src, label, order, block) {
-const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft', block_week: block || null }).select('id,week_label,week_order,block_week,status,coach_message,published_at,publish_at').single());
+async function copyProgram(stuId, src, label, order, block, len, extra) {
+const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft', block_week: block || null, cycle_len: block ? (len || 4) : null, ...(extra || {}) }).select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at').single());
 if (src) {
 const ss = await q(sb.from('planned_sessions').select('id,name,position,warmup').eq('program_id', src.id).order('position'));
 const ids = ss.map((s) => s.id);
@@ -1322,10 +1326,143 @@ return `<div class="card">
 ${tpls.length ? tpls.map((t) => `<div class="list-row"><input class="input grow" data-ed="tpl" data-id="${t.id}" data-f="name" value="${esc(t.name)}" aria-label="Nom du modèle" style="height:44px"><span class="t-13 c-muted" style="white-space:nowrap">${(t.lines || []).length} lignes</span><button class="icon-btn" data-act="tpl-del" data-id="${t.id}" aria-label="Supprimer le modèle">✕</button></div>`).join('') : '<p class="empty" style="margin:0">Aucun modèle pour l’instant.</p>'}
 </div>`;
 }
+/* ----- programmes types (4 / 8 / 12 semaines) & cycles ----- */
+async function loadProgTemplates() {
+const C = S.coach;
+try {
+const [t, w] = await Promise.all([q(sb.from('prog_templates').select('id,name,weeks,created_at').order('created_at', { ascending: false })), q(sb.from('programs').select('id,template_id,week_order').not('template_id', 'is', null))]);
+C.ptpls = (t || []).map((x) => ({ ...x, n: (w || []).filter((p) => p.template_id === x.id).length }));
+} catch (e) { C.ptpls = C.ptpls || []; }
+render();
+}
+function viewProgTemplates() {
+const C = S.coach; const list = C.ptpls;
+const stuOpts = C.students.map((s) => `<option value="${s.id}">${esc(s.nickname)}</option>`).join('');
+return `<div class="card">
+<span class="col"><h2>Programmes types</h2><span class="t-12 c-muted">Prépare un programme complet de 4, 8 ou 12 semaines, puis assigne-le à un élève : ses semaines sont créées en brouillon, numérotées « Semaine 1 / 12 », « Semaine 2 / 12 »… Tu peux encore les modifier avant de les publier.</span></span>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+<label class="field grow" style="min-width:220px">Nom du programme<input class="input" id="ptpl-name" placeholder="ex. Prise de masse, Force, Remise en forme"></label>
+<label class="field" style="flex:0 0 150px">Durée<select class="input" id="ptpl-weeks">${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines</option>`).join('')}</select></label>
+<button class="btn primary small" data-act="ptpl-create" style="height:46px">+ Créer le programme</button>
+</div>
+</div>
+${!list ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : (list.length ? list.map((t) => `<div class="card ptpl-card">
+<div class="row between" style="gap:10px;flex-wrap:wrap">
+<span class="col grow"><span class="t-17 t-strong">${esc(t.name)}</span><span class="t-12 c-muted">${t.weeks} semaines · ${t.n} semaine${t.n > 1 ? 's' : ''} préparée${t.n > 1 ? 's' : ''}</span></span>
+<button class="btn dark small" data-act="ptpl-open" data-id="${t.id}">Modifier les semaines</button>
+<button class="icon-btn" data-act="ptpl-del" data-id="${t.id}" aria-label="Supprimer le programme">✕</button>
+</div>
+<div class="row sched-row" style="gap:8px;flex-wrap:wrap"><span class="t-13 c-muted">Assigner à</span><select class="input" id="ptpl-stu-${t.id}" style="height:40px;width:auto">${stuOpts}</select><button class="btn green small" data-act="ptpl-assign" data-id="${t.id}">Assigner</button></div>
+</div>`).join('') : '<div class="card"><p class="empty" style="margin:0">Aucun programme type pour l’instant.</p></div>')}`;
+}
+function viewTplEditor() {
+const C = S.coach; const ed = C.ed; const t = (C.ptpls || []).find((x) => x.id === ed.tpl) || { name: '' };
+const back = `<div class="row between" style="flex-wrap:wrap;gap:10px"><span class="col"><span class="kicker">Programme type · ${ed.progs ? ed.progs.length : ''} semaines</span><input class="input ed-sname" data-ptpl-name="${ed.tpl}" value="${esc(t.name)}" aria-label="Nom du programme" style="min-width:280px"></span><button class="btn dark small" data-act="ptpl-back">← Tous les programmes types</button></div>`;
+if (!ed.progs || !ed.sessions) return `${back}<div class="boot" style="min-height:160px"><div class="spinner"></div></div>`;
+const weeks = ed.progs.slice().sort((a, b) => a.week_order - b.week_order);
+const p = ed.progs.find((x) => x.id === ed.pid); if (!p) return back;
+const prev = weeks[weeks.indexOf(p) - 1];
+const step = Number(C.me && C.me.load_step) || 2.5;
+return `${back}
+<div class="ed-top"><div class="ed-weeks">${weeks.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}</span><span class="t-12 c-muted">${((k) => `${k} séance${k > 1 ? 's' : ''}`)(w.id === ed.pid ? ed.sessions.length : ((ed.counts && ed.counts[w.id]) || 0))}</span></button>`).join('')}</div></div>
+<div class="card ed-weekcard">
+<div class="row between" style="flex-wrap:wrap;gap:10px">
+<label class="field" style="flex:0 0 200px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
+<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">Semaine ${p.block_week || ''} / ${cycLen(p)}</span><span class="t-12 c-muted">Modèle : aucun élève ne la voit. Elle sera copiée à l’assignation.</span></span>
+<span id="ed-status" class="t-13 c-muted" role="status"></span>
+${prev ? `<button class="btn dark small" data-act="ptpl-copy-prev">Copier ${esc(prev.week_label)} dans cette semaine</button>` : ''}
+</div>
+<label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de l’élève">${esc(p.coach_message || '')}</textarea></label>
+</div>
+${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length, 'RIR', step)).join('')}
+<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn outline" data-act="ed-add-sess" style="flex:1;min-width:220px">+ Ajouter une séance vide</button>${(C.tpls || []).length ? `<select class="input" data-tpl-apply="1" style="flex:1;min-width:220px;height:52px"><option value="">+ Ajouter depuis un modèle…</option>${C.tpls.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}</div>
+<datalist id="dl-lib">${(C.lib || []).map((x) => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>`;
+}
+async function openTplEditor(tid, pid) {
+const C = S.coach; C.ed = { tpl: tid, progs: null, pid: pid || null, sessions: null }; render();
+try {
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message').eq('template_id', tid).order('week_order', { ascending: false }));
+if (!C.ed || C.ed.tpl !== tid) return;
+C.ed.progs = progs || [];
+if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) { const first = C.ed.progs.slice().sort((a, b) => a.week_order - b.week_order)[0]; C.ed.pid = first ? first.id : null; }
+const ss = progs.length ? await q(sb.from('planned_sessions').select('id,program_id').in('program_id', progs.map((p) => p.id)), true).catch(() => []) : [];
+C.ed.counts = {}; ss.forEach((x) => { C.ed.counts[x.program_id] = (C.ed.counts[x.program_id] || 0) + 1; });
+await loadEditorWeek();
+} catch (e) { /* toast */ }
+render();
+}
+async function createCycle(n) {
+const C = S.coach; const ed = C.ed; const src = ed && ed.progs.find((x) => x.id === ed.pid); if (!src) return;
+const stu = C.students.find((s) => s.id === C.stu) || {};
+const maxOrder = ed.progs.reduce((a, p) => Math.max(a, p.week_order || 0), 0);
+const labels = []; let l = ed.progs[0] ? ed.progs[0].week_label : 'W0';
+for (let i = 0; i < n; i++) { l = nextLabel(l); labels.push(l); }
+if (labels.some((x) => ed.progs.some((p) => norm(p.week_label) === norm(x)))) { toast('Certaines de ces semaines existent déjà.', true); return; }
+if (!confirm(`Créer un cycle de ${n} semaines pour ${stu.nickname || 'cet élève'} ?\n\n${labels[0]} à ${labels[n - 1]}, en brouillon, copies de ${src.week_label}, numérotées « Semaine 1 / ${n} » à « Semaine ${n} / ${n} ».`)) return;
+toast(`Création des ${n} semaines…`);
+try {
+let first = null;
+for (let i = 0; i < n; i++) { const pr = await copyProgram(C.stu, src, labels[i], maxOrder + 1 + i, i + 1, n); if (!first) first = pr; }
+toast(`Cycle de ${n} semaines créé (brouillons)`); await loadEditor(first && first.id);
+} catch (e) { await loadEditor(); }
+}
+const PTPL_ACT = {
+async 'ptpl-create'() {
+const C = S.coach; const name = (document.getElementById('ptpl-name').value || '').trim(); const n = parseInt(document.getElementById('ptpl-weeks').value, 10);
+if (!name) { toast('Donne un nom au programme.', true); return; }
+try {
+const t = await q(sb.from('prog_templates').insert({ name, weeks: n }).select('id,name,weeks,created_at').single());
+await q(sb.from('programs').insert(Array.from({ length: n }, (_, i) => ({ template_id: t.id, student_id: null, week_label: 'Semaine ' + (i + 1), week_order: i + 1, block_week: i + 1, cycle_len: n, status: 'draft' }))));
+C.ptpls = [{ ...t, n }, ...(C.ptpls || [])]; toast(`Programme « ${name} » créé (${n} semaines)`); await openTplEditor(t.id);
+} catch (e) { /* toast */ }
+},
+'ptpl-open'(el) { openTplEditor(el.dataset.id); },
+'ptpl-back'() { S.coach.ed = null; loadProgTemplates(); render(); },
+async 'ptpl-del'(el) {
+const C = S.coach; const t = (C.ptpls || []).find((x) => x.id === el.dataset.id); if (!t) return;
+if (!confirm(`Supprimer définitivement le programme type « ${t.name} » et toutes ses semaines ?\n\nLes semaines déjà assignées aux élèves ne sont pas touchées.`)) return;
+try { await q(sb.from('prog_templates').delete().eq('id', t.id)); C.ptpls = C.ptpls.filter((x) => x !== t); toast('Programme type supprimé'); render(); } catch (e) { /* toast */ }
+},
+async 'ptpl-copy-prev'() {
+const ed = S.coach.ed; const weeks = ed.progs.slice().sort((a, b) => a.week_order - b.week_order); const p = weeks.find((x) => x.id === ed.pid); const prev = weeks[weeks.indexOf(p) - 1]; if (!prev) return;
+if (ed.sessions.length && !confirm(`Remplacer les ${ed.sessions.length} séance${ed.sessions.length > 1 ? 's' : ''} de ${p.week_label} par celles de ${prev.week_label} ?`)) return;
+try {
+if (ed.sessions.length) await q(sb.from('planned_sessions').delete().in('id', ed.sessions.map((s) => s.id)));
+const ss = await q(sb.from('planned_sessions').select('id,name,position,warmup').eq('program_id', prev.id).order('position'));
+const lines = ss.length ? await q(sb.from('planned_lines').select('*').in('session_id', ss.map((s) => s.id))) : [];
+for (const s of ss) { const ns = await q(sb.from('planned_sessions').insert({ program_id: p.id, name: s.name, position: s.position, warmup: s.warmup }).select('id').single()); const sl = lines.filter((l) => l.session_id === s.id); if (sl.length) await q(sb.from('planned_lines').insert(sl.map((l) => lineCopy(l, ns.id, l.position)))); }
+toast(`${prev.week_label} copiée dans ${p.week_label}`); await openTplEditor(ed.tpl, p.id);
+} catch (e) { /* toast */ }
+},
+async 'ptpl-assign'(el) {
+const C = S.coach; const t = (C.ptpls || []).find((x) => x.id === el.dataset.id); if (!t) return;
+const sel = document.getElementById('ptpl-stu-' + t.id); const stu = C.students.find((s) => s.id === (sel && sel.value)); if (!stu) return;
+try {
+const weeks = (await q(sb.from('programs').select('id,week_label,week_order,coach_message').eq('template_id', t.id).order('week_order'))) || [];
+if (!weeks.length) { toast('Ce programme n’a aucune semaine.', true); return; }
+const mine = (await q(sb.from('programs').select('week_label,week_order').eq('student_id', stu.id).order('week_order', { ascending: false }))) || [];
+const maxOrder = mine.reduce((a, p) => Math.max(a, p.week_order || 0), 0);
+const labels = []; let l = mine[0] ? mine[0].week_label : 'W0';
+for (let i = 0; i < weeks.length; i++) { do { l = nextLabel(l); } while (mine.some((p) => norm(p.week_label) === norm(l))); labels.push(l); }
+if (!confirm(`Assigner « ${t.name} » à ${stu.nickname} ?\n\nÇa crée ${weeks.length} semaines en brouillon (${labels[0]} à ${labels[labels.length - 1]}), numérotées « Semaine 1 / ${t.weeks} » à « Semaine ${weeks.length} / ${t.weeks} ». ${stu.nickname} ne les verra qu’une fois publiées.`)) return;
+toast(`Création des ${weeks.length} semaines pour ${stu.nickname}…`);
+for (let i = 0; i < weeks.length; i++) await copyProgram(stu.id, weeks[i], labels[i], maxOrder + 1 + i, Math.min(i + 1, t.weeks), t.weeks, weeks[i].coach_message ? { coach_message: weeks[i].coach_message } : null);
+toast(`« ${t.name} » assigné à ${stu.nickname} (${weeks.length} brouillons)`);
+C.stu = stu.id; C.edTab = 'weeks'; C.ed = null; await loadEditor();
+} catch (e) { /* toast */ }
+}
+};
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-ptpl-name]')) return;
+const v = t.value.trim(); const C = S.coach; const x = (C.ptpls || []).find((y) => y.id === t.dataset.ptplName);
+if (!v) { toast('Le nom ne peut pas être vide.', true); return; }
+q(sb.from('prog_templates').update({ name: v }).eq('id', t.dataset.ptplName)).then(() => { if (x) x.name = v; edSaved(true); }).catch(() => edSaved(false));
+});
 const COACH2_ACT = {
 async 'todo-go'(el) { if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
 async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
-'ed-tab'(el) { S.coach.edTab = el.dataset.v; render(); },
+'ed-tab'(el) { const C = S.coach; C.edTab = el.dataset.v; if (C.edTab === 'progs' && !C.ptpls) loadProgTemplates(); if (C.edTab !== 'progs' && C.ed && C.ed.tpl) { C.ed = null; loadEditor(); } render(); },
+...PTPL_ACT,
 async 'ed-apply-sug'(el) {
 const x = edLine(el.dataset.id); if (!x) return; const v = fmt(Number(el.dataset.v));
 try { await q(sb.from('planned_lines').update({ imposed_load: v }).eq('id', x.l.id)); x.l.imposed_load = v; render(); edSaved(true); } catch (e) { /* toast */ }
@@ -1348,7 +1485,7 @@ try { await q(sb.from('programs').update({ publish_at: null }).eq('id', p.id)); 
 },
 async 'ed-new-all'() {
 const C = S.coach;
-const progs = await q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,status,publish_at').in('student_id', C.students.map((s) => s.id)).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => null);
+const progs = await q(sb.from('programs').select('id,student_id,week_label,week_order,block_week,cycle_len,status,publish_at').in('student_id', C.students.map((s) => s.id)).eq('archived', false).order('week_order', { ascending: false }), true).catch(() => null);
 if (!progs) return;
 const plan = C.students.map((s) => { const mine = progs.filter((p) => p.student_id === s.id); const last = mine[0]; return { s, last, skip: last && weekStatus(last).key !== 'pub', label: last ? nextLabel(last.week_label) : 'W1', order: (last ? last.week_order : 0) + 1 }; });
 const todo = plan.filter((x) => !x.skip);
@@ -1356,7 +1493,7 @@ if (!todo.length) { toast('Chaque élève a déjà un brouillon ou une semaine p
 const msg = 'Créer un brouillon pour :\n' + todo.map((x) => `• ${x.s.nickname} : ${x.label}${x.last ? ' (copie de ' + x.last.week_label + ')' : ' (vide)'}`).join('\n') + (plan.some((x) => x.skip) ? '\n\nDéjà prêt (ignoré) : ' + plan.filter((x) => x.skip).map((x) => x.s.nickname).join(', ') : '');
 if (!confirm(msg)) return;
 toast('Création des brouillons…');
-try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order, nextBlock(x.last)); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
+try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order, nextBlock(x.last), cycLen(x.last)); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
 catch (e) { /* toast */ }
 C.ed = null; await loadEditor();
 },
@@ -1438,7 +1575,7 @@ await loadTodo().catch((e) => { console.error(e); C.todo = { since: nowIso(), it
 async function loadCoachDetail() {
 const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
-const prog = (await q(sb.from('programs').select('id,week_label,week_order,block_week,status,coach_message,publish_at').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(1)))[0] || null;
+const prog = (await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,publish_at').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
 const [summary, records, logs, photos, orm, allRec] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
@@ -1735,7 +1872,9 @@ if (fn) { ev.preventDefault(); fn(el, ev); }
 });
 $app.addEventListener('change', (ev) => {
 const t = ev.target;
-if (t.matches('[data-tpl-apply]')) {
+if (t.matches('[data-cycle-new]')) {
+const v = parseInt(t.value, 10); t.value = ''; if (v) createCycle(v);
+} else if (t.matches('[data-tpl-apply]')) {
 const v = t.value; t.value = ''; if (v) applyTemplate(v);
 } else if (t.matches('[data-step]')) {
 saveStep(t.value);
