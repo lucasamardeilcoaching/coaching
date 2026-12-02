@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '2 décembre · 13 h 45';
+const APP_VERSION = '2 décembre · 20 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -414,7 +414,7 @@ if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
-$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '');
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '');
 afterRender();
 }
 function afterRender() {
@@ -779,7 +779,7 @@ ${viewTodo()}
 <div class="seg" role="tablist"><button role="tab" class="${C.act === 'remarques' ? 'on' : ''}" data-act="seg" data-v="remarques">Remarques</button><button role="tab" class="${C.act === 'seances' ? 'on' : ''}" data-act="seg" data-v="seances">Séances</button></div>
 ${C.act === 'remarques'
 ? (C.remarks.length ? C.remarks.map((r) => `<div class="card tight"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-14 c-soft">${esc(r.body_text)}</span></div>`).join('') : '<div class="card"><p class="empty">Aucune remarque pour l’instant.</p></div>')
-: (C.sessions.length ? C.sessions.map((r) => `<div class="card tight"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-13 c-muted pre" style="line-height:1.5">${esc(r.detail)}</span></div>`).join('') : '<div class="card"><p class="empty">Aucune séance notée pour l’instant.</p></div>')}
+: (C.sessions.length ? C.sessions.map((r) => `<button class="card tight tap sd-link" data-act="sd-open" data-ds="${r.id}"><span class="row between" style="gap:8px"><span class="t-13 t-strong">${esc(r.header)}</span><span class="t-12 c-lilac" style="white-space:nowrap">Voir le détail ›</span></span><span class="t-13 c-muted pre" style="line-height:1.5">${esc(r.detail)}</span></button>`).join('') : '<div class="card"><p class="empty">Aucune séance notée pour l’instant.</p></div>')}
 </div>`;
 }
 function viewCoachEleves() {
@@ -793,7 +793,7 @@ ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinn
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
-<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<div class="list-row" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}${s.difficulty ? ` · <span class="c-lilac">difficulté ${s.difficulty}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span></div>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+<div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances de la semaine</h2>${d.summary.length ? d.summary.map((s, i) => `<button class="list-row tap sd-row" data-act="sd-open" data-ps="${s.planned_session_id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}${s.difficulty ? ` · <span class="c-lilac">difficulté ${s.difficulty}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
 ${viewOneRmCoach(d, stu)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
@@ -1200,7 +1200,7 @@ const nick = (id) => (C.students.find((s) => s.id === id) || {}).nickname || '';
 const items = [];
 (pains || []).forEach((r) => items.push({ type: 'pain', stu: dsStu[r.done_session_id], at: r.created_at, title: `Douleur signalée · ${r.exercise}`, text: r.body, go: 'eleves' }));
 Object.entries(C.threads).forEach(([sid, th]) => { const un = th.filter((m) => m.author === 'student' && !m.read_at); if (un.length) items.push({ type: 'msg', stu: sid, at: un[un.length - 1].created_at, title: `${un.length} message${un.length > 1 ? 's' : ''} non lu${un.length > 1 ? 's' : ''}`, text: un[un.length - 1].body, go: 'cmessages' }); });
-(dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${d.readiness ? formTxt(d.readiness) + ' · ' : ''}${d.difficulty ? diffTxt(d.difficulty) + ' · ' : ''}${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
+(dss || []).filter((d) => d.duration_s).forEach((d) => items.push({ type: 'done', ds: d.id, stu: d.student_id, at: d.performed_at, title: `Séance terminée · ${((pss || []).find((p) => p.id === d.planned_session_id) || {}).name || ''}`, text: `${d.readiness ? formTxt(d.readiness) + ' · ' : ''}${d.difficulty ? diffTxt(d.difficulty) + ' · ' : ''}${Math.round(d.duration_s / 60)} min · ${fmt(Math.round(d.tonnage_kg || 0), 0)} kg soulevés`, go: 'eleves' }));
 const ph = {}; (photos || []).forEach((r) => { const k = r.student_id + '|' + r.week_start; ph[k] = ph[k] || { stu: r.student_id, week: r.week_start, n: 0, at: r.taken_at }; ph[k].n++; if (r.taken_at > ph[k].at) ph[k].at = r.taken_at; });
 Object.values(ph).forEach((x) => items.push({ type: 'photo', stu: x.stu, at: x.at, title: `Bilan photo reçu · ${x.n}/6`, text: weekLabel(x.week), go: 'eleves' }));
 C.students.forEach((s) => {
@@ -1224,7 +1224,7 @@ if (!T) return '<div class="card"><div class="boot" style="min-height:80px"><div
 const icon = { pain: '⚠️', msg: '💬', done: '✅', photo: '📷', week: '🗓️' };
 return `<div class="card accent todo">
 <div class="row between"><span class="col"><h2>À traiter</h2><span class="t-12 c-muted">Depuis le ${dtFr(T.since)}</span></span>${T.items.some((i) => i.type !== 'week' && i.type !== 'msg') ? '<button class="btn dark small" data-act="todo-seen">Tout marquer comme vu</button>' : ''}</div>
-${T.items.length ? T.items.map((it) => `<button class="tap todo-item ${it.type}" data-act="todo-go" data-stu="${it.stu || ''}" data-to="${it.go}"><span class="todo-ic" aria-hidden="true">${icon[it.type]}</span><span class="col grow"><span class="t-14 t-strong">${esc(it.nick)} · ${esc(it.title)}</span>${it.text ? `<span class="t-13 c-muted todo-txt">${esc(it.text)}</span>` : ''}</span>${it.at ? `<span class="t-12 c-muted" style="white-space:nowrap">${dtFr(it.at)}</span>` : ''}</button>`).join('') : '<p class="empty" style="margin:0">Rien à traiter : tout est à jour 👌</p>'}
+${T.items.length ? T.items.map((it) => `<button class="tap todo-item ${it.type}" data-act="todo-go" data-stu="${it.stu || ''}" data-to="${it.go}" ${it.ds ? `data-ds="${it.ds}"` : ''}><span class="todo-ic" aria-hidden="true">${icon[it.type]}</span><span class="col grow"><span class="t-14 t-strong">${esc(it.nick)} · ${esc(it.title)}</span>${it.text ? `<span class="t-13 c-muted todo-txt">${esc(it.text)}</span>` : ''}</span>${it.at ? `<span class="t-12 c-muted" style="white-space:nowrap">${dtFr(it.at)}</span>` : ''}</button>`).join('') : '<p class="empty" style="margin:0">Rien à traiter : tout est à jour 👌</p>'}
 </div>`;
 }
 /* ----- semaine précédente & charge proposée ----- */
@@ -1458,8 +1458,64 @@ const v = t.value.trim(); const C = S.coach; const x = (C.ptpls || []).find((y) 
 if (!v) { toast('Le nom ne peut pas être vide.', true); return; }
 q(sb.from('prog_templates').update({ name: v }).eq('id', t.dataset.ptplName)).then(() => { if (x) x.name = v; edSaved(true); }).catch(() => edSaved(false));
 });
+/* ----- détail d'une séance (coach) ----- */
+async function openSessDetail({ ds, ps }) {
+const C = S.coach; const key = ds || ps; C.sd = { key, data: null }; render();
+try {
+let done = null;
+if (ds) done = await q(sb.from('done_sessions').select('*').eq('id', ds).maybeSingle());
+else done = (await q(sb.from('done_sessions').select('*').eq('planned_session_id', ps).order('performed_at', { ascending: false }).limit(1)))[0] || null;
+const psId = ps || (done && done.planned_session_id);
+const sess = psId ? await q(sb.from('planned_sessions').select('id,name,program_id,warmup').eq('id', psId).maybeSingle()) : null;
+const [prog, lines, sets, rems] = await Promise.all([
+sess ? q(sb.from('programs').select('id,student_id,week_label,block_week,cycle_len').eq('id', sess.program_id).maybeSingle()) : null,
+psId ? q(sb.from('planned_lines').select('*').eq('session_id', psId).order('position')) : [],
+done ? q(sb.from('done_sets').select('*').eq('done_session_id', done.id).order('set_number')) : [],
+done ? q(sb.from('remarks').select('*').eq('done_session_id', done.id).order('created_at')) : []
+]);
+if (!C.sd || C.sd.key !== key) return;
+C.sd.data = { done, sess, prog, lines: lines || [], sets: sets || [], rems: rems || [] };
+} catch (e) { C.sd = null; toast('Impossible de charger la séance.', true); }
+render();
+}
+function viewSessDetail() {
+const C = S.coach; const D = C.sd.data;
+const shell = (inner) => `<div class="form-ask sd-wrap" role="dialog" aria-modal="true" aria-label="Détail de la séance" data-act="sd-close-bg"><div class="form-card sd-card">${inner}</div></div>`;
+if (!D) return shell('<div class="boot" style="min-height:160px"><div class="spinner"></div></div>');
+const { done, sess, prog, lines, sets, rems } = D;
+const stu = C.students.find((x) => x.id === ((done && done.student_id) || (prog && prog.student_id))) || {};
+const setTxt = (x) => `${x.load_kg != null ? fmt(num(x.load_kg)) + ' kg' : '— kg'} × ${x.reps == null ? '?' : x.reps}${x.effort != null && x.effort !== '' ? ' @' + esc(String(x.effort)) : ''}`;
+const chip = (x) => `<span class="sd-set ${x.failed ? 'fail' : ''}">${x.label ? `<em>${esc(x.label)}</em> ` : ''}${setTxt(x)}${x.failed ? ' · échec' : ''}</span>`;
+const used = new Set();
+const lineHtml = lines.map((l) => {
+const ls = sets.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0)); ls.forEach((x) => used.add(x.id));
+const ton = ls.reduce((a, x) => a + (x.failed ? 0 : (num(x.load_kg) || 0) * (x.reps || 0)), 0);
+const plan = [l.sets ? l.sets + ' × ' + (l.reps || '?') : (l.reps ? l.reps + ' reps' : ''), l.effort_target ? (S.coach.students.find((x) => x.id === stu.id) || {}).effort_scale === 'RPE' ? 'RPE ' + l.effort_target : 'RIR ' + l.effort_target : '', l.imposed_load ? l.imposed_load + (/kg|%/i.test(l.imposed_load) ? '' : ' kg') : '', l.tempo ? 'tempo ' + l.tempo : '', l.rest ? 'repos ' + l.rest : ''].filter(Boolean).join(' · ');
+const lr = rems.filter((r) => r.exercise && !used.has('r' + r.id) && norm(r.exercise) === norm(l.exercise));
+lr.forEach((r) => used.add('r' + r.id));
+return `<div class="sd-line"><div class="row between" style="gap:8px"><span class="col grow"><span class="t-14 t-strong">${esc(l.exercise || 'Exercice')}${l.set_type ? ` <span class="c-lilac t-12">· ${esc(l.set_type)}</span>` : ''}</span><span class="t-12 c-muted">Prévu : ${esc(plan || '—')}</span></span>${ton ? `<span class="t-12 c-muted" style="white-space:nowrap">${fmt(Math.round(ton), 0)} kg</span>` : ''}</div>
+<div class="sd-sets">${ls.length ? ls.map(chip).join('') : '<span class="t-12 c-muted">Pas noté</span>'}</div>
+${lr.map((r) => `<div class="sd-rem ${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️ Douleur : ' : '💬 '}${esc(r.body)}</div>`).join('')}</div>`;
+}).join('');
+const extra = sets.filter((x) => !used.has(x.id));
+const extraHtml = extra.length ? `<div class="sd-line"><span class="t-14 t-strong">Autres séries notées</span>${[...new Set(extra.map((x) => x.exercise || ''))].map((ex) => `<div class="t-12 c-muted" style="margin-top:4px">${esc(ex || 'Exercice')}</div><div class="sd-sets">${extra.filter((x) => (x.exercise || '') === ex).map(chip).join('')}</div>`).join('')}</div>` : '';
+const otherRems = rems.filter((r) => !used.has('r' + r.id));
+const stat = (l, v) => v ? `<div><span>${l}</span><strong>${v}</strong></div>` : '';
+const doneN = sets.filter((x) => x.reps > 0).length; const planN = lines.reduce((a, l) => a + (Number(l.sets) || 0), 0);
+return shell(`<div class="row between" style="gap:10px;align-items:flex-start"><span class="col"><span class="kicker">${esc(stu.nickname || '')}${prog ? ' · ' + esc(prog.week_label) + (prog.block_week ? ` · Semaine ${prog.block_week} / ${cycLen(prog)}` : '') : ''}</span><h2>${esc((sess && sess.name) || 'Séance')}</h2><span class="t-13 c-muted">${done ? 'Faite le ' + dtFr(done.performed_at) : 'Pas encore faite'}</span></span><button class="icon-btn" data-act="sd-close" aria-label="Fermer">✕</button></div>
+${done ? `<div class="sd-stats">${stat('Durée', done.duration_s ? clock(done.duration_s) : 'en cours')}${stat('Tonnage', fmt(Math.round(num(done.tonnage_kg) || sets.reduce((a, x) => a + (x.failed ? 0 : (num(x.load_kg) || 0) * (x.reps || 0)), 0)), 0) + ' kg')}${stat('Séries', doneN + (planN >= doneN && planN ? ' / ' + planN : ''))}${stat('Forme', done.readiness ? done.readiness + ' / 10' : '')}${stat('Difficulté', done.difficulty ? done.difficulty + ' / 10' : '')}</div>` : ''}
+<div class="sd-body">${lineHtml || '<p class="empty">Aucun exercice prévu.</p>'}${extraHtml}
+${otherRems.length ? `<div class="sd-line"><span class="t-14 t-strong">Remarques</span>${otherRems.map((r) => `<div class="sd-rem ${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️ Douleur' : '💬'}${r.exercise ? ' (' + esc(r.exercise) + ')' : ''} : ${esc(r.body)}</div>`).join('')}</div>` : ''}
+${done && done.final_note ? `<div class="sd-line"><span class="t-14 t-strong">Mot de fin de séance</span><p class="t-14 c-soft" style="margin:4px 0 0">${esc(done.final_note)}</p></div>` : ''}</div>`);
+}
+const SD_ACT = {
+'sd-open'(el) { openSessDetail({ ds: el.dataset.ds || null, ps: el.dataset.ps || null }); },
+'sd-close'() { S.coach.sd = null; render(); },
+'sd-close-bg'(el, ev) { if (ev && ev.target !== el) return; S.coach.sd = null; render(); }
+};
 const COACH2_ACT = {
-async 'todo-go'(el) { if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
+...SD_ACT,
+async 'todo-go'(el) { if (el.dataset.ds) { openSessDetail({ ds: el.dataset.ds }); return; } if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
 async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
 'ed-tab'(el) { const C = S.coach; C.edTab = el.dataset.v; if (C.edTab === 'progs' && !C.ptpls) loadProgTemplates(); if (C.edTab !== 'progs' && C.ed && C.ed.tpl) { C.ed = null; loadEditor(); } render(); },
 ...PTPL_ACT,
@@ -1949,7 +2005,7 @@ const d = S.coach.detail; if (!d || !d.prog) return;
 try { await q(sb.from('programs').update({ coach_message: val('msg').trim() || null }).eq('id', d.prog.id)); d.prog.coach_message = val('msg').trim(); toast('Message enregistré : ton élève le voit sur son accueil'); } catch (e) { /* toast */ }
 }
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk)) { S.lightbox = null; S.formAsk = null; S.diffAsk = false; render(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.lightbox || S.formAsk || S.diffAsk || (S.coach && S.coach.sd))) { S.lightbox = null; S.formAsk = null; S.diffAsk = false; if (S.coach) S.coach.sd = null; render(); } });
 /* ---------- démarrage ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
 const hadSw = !!navigator.serviceWorker.controller;
