@@ -323,3 +323,5 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .wr-chip strong{font-family:'Space Grotesk',sans-serif;font-size:14px}
 .wr-chip small{font-size:11px;color:var(--muted)}
 .wr-sess{width:100%;text-align:left;border:none;color:inherit;font:inherit;cursor:pointer}
+.wnote{background:rgba(255,214,102,.06);border:1px dashed rgba(255,214,102,.35);border-radius:14px;padding:10px 12px}
+.wnote>span{color:#FFE29A}

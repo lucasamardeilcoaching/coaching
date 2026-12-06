@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 13 h 30';
+const APP_VERSION = '6 décembre · 15 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -866,7 +866,9 @@ const ss = await q(sb.from('planned_sessions').select('id,program_id,name,positi
 const ids = ss.map((s) => s.id);
 const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('session_id', ids).order('position')) : [];
 const done = ids.length ? await q(sb.from('done_sessions').select('planned_session_id').in('planned_session_id', ids), true).catch(() => []) : [];
+const nt = ed.tpl ? null : await q(sb.from('coach_week_notes').select('body').eq('program_id', pid).maybeSingle(), true).catch(() => null);
 if (ed.pid !== pid) return;
+ed.note = nt ? (nt.body || '') : '';
 ed.sessions = ss.sort((a, b) => a.position - b.position).map((s) => ({ ...s, done: done.some((d) => d.planned_session_id === s.id), lines: lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position) }));
 if (ed.tpl) { ed.prev = null; return; }
 await loadPrevPerf().catch((e) => { console.error(e); ed.prev = null; });
@@ -903,6 +905,7 @@ ${!pub ? `<button class="link-btn c-red" data-act="ed-del-week">Supprimer ce bro
 ${!pub ? `<div class="row sched-row">${ws.key === 'sched' ? `<span class="t-13">🗓️ Publication automatique le <strong>${dtFr(p.publish_at)}</strong></span><button class="link-btn" data-act="ed-unschedule">Annuler la programmation</button>` : `<label class="field" style="flex:0 0 auto">Programmer la publication<input class="input" type="datetime-local" id="ed-sched" style="height:42px"></label><button class="btn dark small" data-act="ed-schedule">Programmer</button>`}</div>` : ''}
 ${ed.prev ? `<div class="row sched-row"><span class="t-13 c-muted grow">Sous chaque ligne : ce que ${esc(stu.nickname)} a fait en ${esc(ed.prev.label)}, et la charge proposée (pas : ${fmt(step)} kg, modifiable dans Compte).</span>${sugN ? `<button class="btn primary small" data-act="ed-apply-all">Appliquer les ${sugN} charge${sugN > 1 ? 's' : ''} proposée${sugN > 1 ? 's' : ''}</button>` : ''}</div>` : ''}
 <label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(p.coach_message || '')}</textarea></label>
+<label class="field wnote"><span>🔒 Mes notes privées sur ${esc(stu.nickname)} · ${esc(p.week_label)} <span class="t-12 c-muted">(visibles uniquement par toi)</span></span><textarea class="textarea" rows="3" data-wnote="${p.id}" placeholder="Ressenti, fatigue, blessures, idées pour la suite, points à surveiller…">${esc(C.ed.note || '')}</textarea></label>
 </div>
 ${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length, scale, step)).join('')}
 <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn outline" data-act="ed-add-sess" style="flex:1;min-width:220px">+ Ajouter une séance vide</button>${(C.tpls || []).length ? `<select class="input" data-tpl-apply="1" style="flex:1;min-width:220px;height:52px"><option value="">+ Ajouter depuis un modèle…</option>${C.tpls.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
@@ -1804,6 +1807,11 @@ if (!confirm('Supprimer définitivement cette séance ?')) return;
 try { await q(sb.from('ip_sessions').delete().eq('id', F.id)); C.ip.sessions = C.ip.sessions.filter((x) => x.id !== F.id); C.ipForm = null; toast('Séance supprimée'); render(); } catch (e) { /* toast */ }
 }
 };
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-wnote]')) return;
+const pid = t.dataset.wnote; const v = t.value; const ed = S.coach.ed;
+q(sb.from('coach_week_notes').upsert({ program_id: pid, body: v.trim() ? v : null, updated_at: new Date().toISOString() }, { onConflict: 'program_id' })).then(() => { if (ed && ed.pid === pid) ed.note = v; edSaved(true); }).catch(() => edSaved(false));
+});
 document.addEventListener('input', (ev) => {
 if (!ev.target.matches || !ev.target.matches('[data-ipl]')) return;
 let ex = 0, se = 0; document.querySelectorAll('[data-ipl][data-k=name]').forEach((e) => { if (e.value.trim()) { ex++; const s2 = document.querySelector(`[data-ipl="${e.dataset.ipl}"][data-k=sets]`); se += parseInt(s2 && s2.value, 10) || 0; } });
