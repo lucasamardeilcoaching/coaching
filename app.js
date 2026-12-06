@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 15 h 30';
+const APP_VERSION = '6 décembre · 15 h 50';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -851,10 +851,10 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at').eq('student_id', stu).eq('archived', false).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at,archived').eq('student_id', stu).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
-C.ed.progs = progs || [];
-if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid)) C.ed.pid = C.ed.progs[0] ? C.ed.progs[0].id : null;
+C.ed.progs = progs || []; C.ed.showHidden = keep ? keep.showHidden : false;
+if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid && (!p.archived || C.ed.showHidden))) { const v = C.ed.progs.find((p) => !p.archived); C.ed.pid = v ? v.id : null; }
 await loadEditorWeek();
 } catch (e) { /* toast */ }
 render();
@@ -883,7 +883,8 @@ const head = `<div class="head"><span class="kicker">Espace coach</span><h1>Prog
 if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
-const weeks = `<div class="ed-weeks">${ed.progs.map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${statusTag(w)}</button>`).join('')}</div>`;
+const nHid = ed.progs.filter((w) => w.archived).length;
+const weeks = `<div class="ed-weeks">${ed.progs.filter((w) => !w.archived || ed.showHidden || w.id === ed.pid).map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}</button>`).join('')}${nHid ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
 const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
 const ws = weekStatus(p); const pub = ws.key === 'pub';
@@ -897,11 +898,13 @@ ${head}
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
 <label class="field" style="flex:0 0 172px">Semaine du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${Array.from({ length: cycLen(p) }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / ${cycLen(p)}</option>`).join('')}</select></label>
 <label class="field" style="flex:0 0 130px">Durée du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="cycle_len">${[4, 8, 12].map((n) => `<option value="${n}" ${cycLen(p) === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></label>
-<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
+<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
-${pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`}
+${p.archived ? '' : (pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`)}
 ${!pub ? `<button class="link-btn c-red" data-act="ed-del-week">Supprimer ce brouillon</button>` : ''}
+${p.archived ? '' : `<button class="link-btn" data-act="ed-hide-week">🙈 Masquer cette semaine</button>`}
 </div>
+${p.archived ? `<div class="row sched-row hid-banner"><span class="t-13 grow">🙈 <strong>Semaine masquée</strong> : ${esc(stu.nickname)} ne la voit plus dans son app et elle ne compte plus dans ses courbes. Tu peux toujours la consulter et la modifier ici.</span><button class="btn primary small" data-act="ed-unhide-week">Réafficher</button></div>` : ''}
 ${!pub ? `<div class="row sched-row">${ws.key === 'sched' ? `<span class="t-13">🗓️ Publication automatique le <strong>${dtFr(p.publish_at)}</strong></span><button class="link-btn" data-act="ed-unschedule">Annuler la programmation</button>` : `<label class="field" style="flex:0 0 auto">Programmer la publication<input class="input" type="datetime-local" id="ed-sched" style="height:42px"></label><button class="btn dark small" data-act="ed-schedule">Programmer</button>`}</div>` : ''}
 ${ed.prev ? `<div class="row sched-row"><span class="t-13 c-muted grow">Sous chaque ligne : ce que ${esc(stu.nickname)} a fait en ${esc(ed.prev.label)}, et la charge proposée (pas : ${fmt(step)} kg, modifiable dans Compte).</span>${sugN ? `<button class="btn primary small" data-act="ed-apply-all">Appliquer les ${sugN} charge${sugN > 1 ? 's' : ''} proposée${sugN > 1 ? 's' : ''}</button>` : ''}</div>` : ''}
 <label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(p.coach_message || '')}</textarea></label>
@@ -999,7 +1002,7 @@ const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
 if (!label) return;
 if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
 try {
-const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(ed.progs[0]), cycLen(ed.progs[0]));
+const lastV = ed.progs.find((x) => !x.archived) || ed.progs[0]; const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(lastV), cycLen(lastV));
 toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
@@ -1082,6 +1085,16 @@ downloadText(all ? `${slug}_historique_${isoDay(new Date())}.csv` : `${slug}_${n
 toast('Fichier téléchargé');
 } catch (e) { toast('Export impossible, réessaie.', true); }
 el.disabled = false; el.textContent = label;
+},
+'ed-toggle-hidden'() { const ed = S.coach.ed; ed.showHidden = !ed.showHidden; if (!ed.showHidden) { const cur = ed.progs.find((x) => x.id === ed.pid); if (cur && cur.archived) { const v = ed.progs.find((x) => !x.archived); ed.pid = v ? v.id : null; ed.sessions = null; render(); loadEditorWeek().then(render); return; } } render(); },
+async 'ed-hide-week'() {
+const C = S.coach; const ed = C.ed; const p = ed.progs.find((x) => x.id === ed.pid); if (!p) return; const stu = C.students.find((s) => s.id === C.stu) || {};
+if (!confirm(`Masquer ${p.week_label} ?\n\n${stu.nickname || 'L’élève'} ne la verra plus dans son app (ni dans ses courbes). Rien n’est supprimé : tu pourras la consulter et la réafficher quand tu veux.`)) return;
+try { await q(sb.from('programs').update({ archived: true }).eq('id', p.id)); p.archived = true; toast(`${p.week_label} masquée`); render(); } catch (e) { /* toast */ }
+},
+async 'ed-unhide-week'() {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid); if (!p) return;
+try { await q(sb.from('programs').update({ archived: false }).eq('id', p.id)); p.archived = false; toast(`${p.week_label} réaffichée`); render(); } catch (e) { /* toast */ }
 },
 async 'ed-pick'(el) { S.coach.ed.pid = el.dataset.id; S.coach.ed.sessions = null; render(); await loadEditorWeek(); render(); },
 'ed-new'() { edCreateWeek(true); },

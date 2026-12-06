@@ -325,3 +325,6 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .wr-sess{width:100%;text-align:left;border:none;color:inherit;font:inherit;cursor:pointer}
 .wnote{background:rgba(255,214,102,.06);border:1px dashed rgba(255,214,102,.35);border-radius:14px;padding:10px 12px}
 .wnote>span{color:#FFE29A}
+.ed-week.hid{opacity:.6;border-style:dashed}
+.ed-hidtoggle{border-style:dashed;justify-content:center;color:var(--lilac-soft)}
+.hid-banner{background:rgba(255,214,102,.08);border:1px dashed rgba(255,214,102,.4)}
