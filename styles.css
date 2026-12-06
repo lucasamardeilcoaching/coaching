@@ -348,3 +348,14 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .meas-svg .ml{fill:none;stroke:#B8A6FF;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .meas-svg .md{fill:#B8A6FF;stroke:#1D1838;stroke-width:2}
 .meas-tbl summary{cursor:pointer;margin-top:4px}
+.pay-tot{grid-template-columns:repeat(3,1fr)}
+.pay-card{gap:10px}
+.pay-price{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pay-price .input{width:72px;height:36px;padding:0 8px;text-align:right}
+.pay-list{display:flex;flex-direction:column;border-top:1px solid rgba(184,166,255,.12)}
+.pay-line{padding:6px 0;border-bottom:1px solid rgba(184,166,255,.08)}
+.pay-h small{color:var(--muted)}
+.pay-h.ok{color:#9FE3BC}.pay-h.part{color:#FFE29A}.pay-h.due{color:#FFB3B3}
+.pay-hist{border-collapse:collapse;font-size:13px;min-width:100%}
+.pay-hist th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 10px;font-weight:700}
+.pay-hist td{padding:7px 10px;border-top:1px solid rgba(184,166,255,.1);white-space:nowrap}

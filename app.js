@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 17 h 35';
+const APP_VERSION = '6 décembre · 17 h 55';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -38,6 +38,7 @@ return data;
 const PAIN_RX = /(douleur|mal (au|à|a la|aux)|j'ai mal|gene|gêne|blessure|bless|tendin|pincement|craqu)/i;
 /* ---------- icônes ---------- */
 const ICON = {
+euro: 'M18 7a7 7 0 1 0 0 10M4 10h10M4 14h10',
 home: 'M3 11l9-7 9 7v9h-6v-6H9v6H3z',
 week: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',
 lift: 'M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12',
@@ -842,9 +843,10 @@ else if (S.screen === 'cmessages') body = viewCoachMessages();
 else if (S.screen === 'compte') body = viewCompte();
 else if (S.screen === 'programmes') body = viewEditor();
 else if (S.screen === 'presentiel') body = viewPresentiel();
+else if (S.screen === 'paiements') body = viewPayments();
 else body = viewCoachActivite();
 const wdn = C.todo ? C.todo.items.filter((i) => i.type === 'weekdone' && i.fresh).length : 0;
-return body + nav([['activite', 'Activité', ICON.pulse, wdn || ''], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['presentiel', 'Présentiel', ICON.lift], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
+return body + nav([['activite', 'Activité', ICON.pulse, wdn || ''], ['eleves', 'Élèves', ICON.group], ['programmes', 'Programmes', ICON.week], ['presentiel', 'Présentiel', ICON.lift], ['paiements', 'Paiements', ICON.euro], ['cmessages', 'Messages', ICON.chat, unread || ''], ['compte', 'Compte', ICON.user]]);
 }
 function studentPick() {
 const C = S.coach;
@@ -1983,8 +1985,76 @@ const sm = document.getElementById('ath-sum-' + id); if (sm) sm.textContent = at
 const ag = document.getElementById('ath-age-' + id); if (ag && f === 'birth_date') ag.textContent = athAge(v) != null ? '(' + athAge(v) + ' ans)' : '';
 }).catch(() => edSaved(false));
 });
+/* ----- paiements (coach uniquement) ----- */
+const eur = (v) => fmt(Math.round((Number(v) || 0) * 100) / 100) + ' €';
+const addMonth = (m, k) => { const d = new Date(m + 'T12:00:00'); d.setMonth(d.getMonth() + k); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-01'; };
+async function loadPayments() {
+const C = S.coach;
+try {
+const [plans, pays] = await Promise.all([q(sb.from('billing_plans').select('*')), q(sb.from('payments').select('*').order('paid_on', { ascending: false }))]);
+C.pay = { plans: plans || [], pays: (pays || []).filter((p) => p.month) };
+} catch (e) { C.pay = C.pay || { plans: [], pays: [] }; }
+render();
+}
+function payState(stuId, month) {
+const P = S.coach.pay; const plan = P.plans.find((p) => p.student_id === stuId); const price = plan ? num(plan.monthly_price) || 0 : 0;
+const list = P.pays.filter((p) => p.student_id === stuId && p.month === month);
+const paid = list.reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
+const st = price <= 0 ? 'free' : (paid >= price - 0.005 ? 'ok' : (paid > 0 ? 'part' : 'due'));
+return { price, list, paid, left: Math.max(0, price - paid), st };
+}
+function viewPayments() {
+const C = S.coach; const P = C.pay; const head = '<div class="head"><span class="kicker">Espace coach · visible uniquement par toi</span><h1>Paiements</h1></div>';
+if (!P) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
+const m = C.payMonth || curMonth();
+const rows = C.students.map((s) => ({ s, ...payState(s.id, m) }));
+const exp = rows.reduce((a, r) => a + r.price, 0), got = rows.reduce((a, r) => a + Math.min(r.paid, r.price > 0 ? r.paid : r.paid), 0), left = rows.reduce((a, r) => a + r.left, 0);
+const tag = { ok: '<span class="tag done">Payé ✓</span>', part: '<span class="tag run">Partiel</span>', due: '<span class="tag pain">À payer</span>', free: '<span class="tag todo">Gratuit</span>' };
+const today = isoDay(new Date());
+const hist = [...Array(6)].map((_, i) => addMonth(curMonth(), -5 + i));
+return `<div class="screen">${head}
+<div class="row between" style="gap:10px;flex-wrap:wrap"><span class="row" style="gap:8px"><button class="icon-btn" data-act="pay-month" data-k="-1" aria-label="Mois précédent">‹</button><span class="t-17 t-strong" style="min-width:170px;text-align:center;text-transform:capitalize">${monthFr(m)}</span><button class="icon-btn" data-act="pay-month" data-k="1" aria-label="Mois suivant">›</button>${m !== curMonth() ? '<button class="link-btn" data-act="pay-month" data-k="0">Revenir au mois en cours</button>' : ''}</span></div>
+<div class="sd-stats pay-tot"><div><span>Attendu</span><strong>${eur(exp)}</strong></div><div><span>Encaissé</span><strong class="c-green">${eur(got)}</strong></div><div><span>Reste à encaisser</span><strong class="${left > 0 ? 'c-red' : ''}">${eur(left)}</strong></div></div>
+${rows.map((r) => `<div class="card pay-card">
+<div class="row between" style="gap:10px;flex-wrap:wrap"><span class="col"><span class="t-17 t-strong">${esc(r.s.nickname)}</span><span class="t-13 c-muted">${r.st === 'free' ? 'Suivi gratuit' : `${eur(r.paid)} payés sur ${eur(r.price)}${r.left > 0 ? ` · reste <strong class="c-red">${eur(r.left)}</strong>` : ''}`}</span></span>
+<span class="row" style="gap:8px;align-items:center">${tag[r.st]}<label class="pay-price t-12 c-muted">Tarif / mois <input class="input" data-pay-price="${r.s.id}" inputmode="decimal" value="${r.price ? fmt(r.price) : '0'}"> €</label></span></div>
+${r.price > 0 ? `<div class="ip-bar"><i style="width:${Math.min(100, Math.round(r.paid / r.price * 100))}%;${r.st === 'ok' ? 'background:linear-gradient(90deg,#4FB884,#9FE3BC)' : ''}"></i></div>` : ''}
+${r.list.length ? `<div class="pay-list">${r.list.map((p) => `<div class="row between pay-line"><span class="t-14"><strong>${eur(p.amount_eur)}</strong> <span class="c-muted">· ${new Date(p.paid_on + 'T12:00:00').toLocaleDateString('fr-FR')}${p.method ? ' · ' + esc(p.method) : ''}${p.note ? ' · ' + esc(p.note) : ''}</span></span><button class="icon-btn" data-act="pay-del" data-id="${p.id}" aria-label="Supprimer ce paiement">✕</button></div>`).join('')}</div>` : ''}
+${r.st === 'free' && !r.list.length ? '' : `<div class="row pay-add" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+<label class="field" style="flex:0 0 110px">Montant (€)<input class="input" id="pa-amt-${r.s.id}" inputmode="decimal" placeholder="${r.left > 0 ? fmt(r.left) : ''}"></label>
+<label class="field" style="flex:0 0 160px">Payé le<input class="input" type="date" id="pa-date-${r.s.id}" value="${today}"></label>
+<label class="field" style="flex:0 0 150px">Moyen<select class="input" id="pa-meth-${r.s.id}">${['Virement', 'Espèces', 'Lydia', 'PayPal', 'Carte', 'Chèque', 'Autre'].map((x) => `<option>${x}</option>`).join('')}</select></label>
+<label class="field grow" style="min-width:140px">Note<input class="input" id="pa-note-${r.s.id}" placeholder="facultatif"></label>
+<button class="btn primary small" data-act="pay-add" data-id="${r.s.id}" style="height:46px">+ Ajouter</button>
+</div>`}
+</div>`).join('')}
+<div class="card"><h2>Historique (6 derniers mois)</h2><div class="ed-table-wrap"><table class="pay-hist"><thead><tr><th>Élève</th>${hist.map((h) => `<th>${monthShort(h)}</th>`).join('')}</tr></thead><tbody>${C.students.map((s) => `<tr><td>${esc(s.nickname)}</td>${hist.map((h) => { const x = payState(s.id, h); const first = C.pay.pays.filter((p) => p.student_id === s.id).map((p) => p.month).sort()[0] || curMonth(); if (h < first && !x.list.length) return '<td class="pay-h"><span class="c-muted">—</span></td>'; return `<td class="pay-h ${x.st}">${x.st === 'free' ? '—' : `${eur(x.paid)}<small> / ${eur(x.price)}</small>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><span class="t-12 c-muted">« — » : mois avant le début du suivi des paiements. Le tarif affiché pour les mois passés est le tarif actuel.</span></div>
+</div>`;
+}
+const PAY_ACT = {
+'pay-month'(el) { const C = S.coach; const k = parseInt(el.dataset.k, 10); C.payMonth = k === 0 ? curMonth() : addMonth(C.payMonth || curMonth(), k); render(); },
+async 'pay-add'(el) {
+const C = S.coach; const id = el.dataset.id; const m = C.payMonth || curMonth(); const g = (k) => (document.getElementById(`pa-${k}-${id}`) || {}).value || '';
+const a = num(g('amt')); if (!(a > 0)) { toast('Indique un montant.', true); return; }
+const row = { student_id: id, month: m, amount_eur: Math.round(a * 100) / 100, paid_on: g('date') || isoDay(new Date()), method: g('meth') || null, note: g('note').trim() || null };
+el.disabled = true;
+try { const r = await q(sb.from('payments').insert(row).select('*').single()); C.pay.pays.unshift(r || row); const st = payState(id, m); toast(st.st === 'ok' ? 'Paiement ajouté · mois réglé ✓' : `Paiement ajouté · reste ${eur(st.left)}`); render(); } catch (e) { el.disabled = false; }
+},
+async 'pay-del'(el) {
+const C = S.coach; const p = C.pay.pays.find((x) => x.id === el.dataset.id); if (!p) return;
+if (!confirm(`Supprimer le paiement de ${eur(p.amount_eur)} du ${new Date(p.paid_on + 'T12:00:00').toLocaleDateString('fr-FR')} ?`)) return;
+try { await q(sb.from('payments').delete().eq('id', p.id)); C.pay.pays = C.pay.pays.filter((x) => x !== p); toast('Paiement supprimé'); render(); } catch (e) { /* toast */ }
+}
+};
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-pay-price]')) return;
+const C = S.coach; const id = t.dataset.payPrice; const v = t.value.trim() === '' ? 0 : num(t.value);
+if (!(v >= 0)) { toast('Tarif invalide.', true); return; }
+q(sb.from('billing_plans').upsert({ student_id: id, monthly_price: v, updated_at: new Date().toISOString() }, { onConflict: 'student_id' })).then(() => { const pl = C.pay.plans.find((p) => p.student_id === id); if (pl) pl.monthly_price = v; else C.pay.plans.push({ student_id: id, monthly_price: v }); toast('Tarif enregistré'); render(); }).catch(() => {});
+});
 const COACH2_ACT = {
 ...SD_ACT,
+...PAY_ACT,
 ...IP_ACT,
 async 'todo-go'(el) { if (el.dataset.wr) { openWeekRecap(el.dataset.stu, el.dataset.wr); return; } if (el.dataset.ds) { openSessDetail({ ds: el.dataset.ds }); return; } if (el.dataset.stu) S.coach.stu = el.dataset.stu; S.coach.detail = null; await ACT.go({ dataset: { to: el.dataset.to } }); },
 async 'todo-seen'() { store.set('lac_coach_seen', nowIso()); S.coach.todo = null; render(); await loadTodo(); render(); },
@@ -2323,6 +2393,7 @@ if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); awai
 if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
 if (S.role === 'coach' && to === 'programmes' && (!S.coach.ed || S.coach.ed.stu !== S.coach.stu)) loadEditor();
 if (S.role === 'coach' && to === 'presentiel') loadIp();
+if (S.role === 'coach' && to === 'paiements') loadPayments();
 if (S.role === 'coach' && to === 'activite') loadTodo().then(render).catch(() => {});
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
