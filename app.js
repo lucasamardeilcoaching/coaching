@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 17 h 05';
+const APP_VERSION = '6 décembre · 17 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -744,8 +744,9 @@ return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
 <form class="composer" data-form="msg"><label class="sr-only" for="msg-in">Écrire un message</label><input id="msg-in" class="input" name="body" autocomplete="off" placeholder="Écris à ton coach…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
 }
 function viewMyAthlete() {
-const a = S.myAth || {}; const v = (f) => esc(a[f] == null ? '' : (['height_cm', 'start_weight', 'target_weight'].includes(f) ? fmt(num(a[f])) : String(a[f])));
-return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma fiche athlète</h2><span class="t-13 c-muted">${a.student_filled_at ? 'Envoyée à Lucas le ' + dtFr(a.student_filled_at) + '. Tu peux la mettre à jour quand tu veux.' : 'Ces infos sont envoyées uniquement à Lucas, pour adapter ton programme.'}</span>
+const a = S.myAth || {};
+if (a.student_filled_at) return `<div class="card"><h2>📝 Ma fiche athlète</h2><span class="t-13 c-muted">✅ Envoyée à Lucas le ${dtFr(a.student_filled_at)}. Merci ! Si quelque chose change (blessure, poids…), préviens-le dans Messages.</span></div>`; const v = (f) => esc(a[f] == null ? '' : (['height_cm', 'start_weight', 'target_weight'].includes(f) ? fmt(num(a[f])) : String(a[f])));
+return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma fiche athlète</h2><span class="t-13 c-muted">Ces infos sont envoyées uniquement à Lucas, pour adapter ton programme. Tu ne la remplis qu’une fois : vérifie bien avant d’envoyer.</span>
 <div class="ath-grid">
 <label class="field">Date de naissance<input class="input" type="date" name="birth_date" value="${v('birth_date')}"></label>
 <label class="field">Sexe<select class="input" name="sex"><option value="">—</option>${['Homme', 'Femme'].map((o) => `<option ${a.sex === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
@@ -758,7 +759,7 @@ return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma f
 <label class="field ath-wide">Blessures, douleurs ou antécédents<textarea class="textarea" rows="2" name="injuries" placeholder="Rien à signaler ? Écris « aucune ».">${v('injuries')}</textarea></label>
 </div>
 <div class="err" id="ma-err" role="alert"></div>
-<button class="btn primary" type="submit">${a.student_filled_at ? 'Mettre à jour ma fiche' : 'Envoyer ma fiche à Lucas'}</button>
+<button class="btn primary" type="submit">Envoyer ma fiche à Lucas</button>
 </form>`;
 }
 function viewCompte() {
@@ -1910,7 +1911,7 @@ if (t === 'sex') return `<label class="field">${l}<select class="input" ${at}><o
 return `<label class="field">${l}${f === 'birth_date' ? ` <span class="c-lilac t-12" id="ath-age-${id}">${athAge(v) != null ? '(' + athAge(v) + ' ans)' : ''}</span>` : ''}<input class="input" ${at} type="${t === 'num' ? 'text' : t}" ${t === 'num' ? 'inputmode="decimal"' : ''} value="${esc(t === 'num' && v ? fmt(num(v)) : v)}"></label>`;
 };
 return `<details class="card ath" ${empty || C.athOpen === k ? 'open' : ''} data-athk="${k}"><summary class="row between" style="gap:10px"><span class="col"><span class="t-17 t-strong">🪪 Fiche athlète</span><span class="t-13 c-muted" id="ath-sum-${id}">${esc(athSummary(a)) || 'Âge, taille, poids de départ, objectif…'}</span></span><span class="t-12 c-lilac">Modifier ›</span></summary>
-<span class="t-12 c-muted">${kind === 'stu' ? (a.student_filled_at ? `✅ Remplie par ${esc(name || 'l’élève')} le ${dtFr(a.student_filled_at)}. ` : `⏳ ${esc(name || 'L’élève')} n’a pas encore rempli sa fiche. `) + 'L’élève voit et peut modifier ses infos, sauf tes notes privées.' : 'Visible uniquement par toi.'} Enregistré automatiquement.</span><span id="ed-status" class="t-13 c-muted" role="status"></span>
+<span class="t-12 c-muted">${kind === 'stu' ? (a.student_filled_at ? `✅ Remplie par ${esc(name || 'l’élève')} le ${dtFr(a.student_filled_at)}. ` : `⏳ ${esc(name || 'L’élève')} n’a pas encore rempli sa fiche. `) + 'L’élève la remplit une seule fois et ne la voit plus ensuite : elle n’est visible que par toi.' : 'Visible uniquement par toi.'} Enregistré automatiquement.</span><span id="ed-status" class="t-13 c-muted" role="status"></span>
 <div class="ath-grid">${ATH_FIELDS.map(inp).join('')}</div></details>`;
 }
 document.addEventListener('toggle', (ev) => { const t = ev.target; if (t.matches && t.matches('details[data-athk]')) S.coach.athOpen = t.open ? t.dataset.athk : (S.coach.athOpen === t.dataset.athk ? null : S.coach.athOpen); }, true);
@@ -2397,7 +2398,8 @@ const p = {}; ['birth_date', 'sex', 'height_cm', 'start_weight', 'target_weight'
 for (const k of ['height_cm', 'start_weight', 'target_weight']) { if (p[k]) { const n = num(p[k]); if (!(n > 0)) { err.textContent = 'Vérifie la taille et les poids (des nombres, ex. 178 ou 75,5).'; return; } p[k] = String(n); } }
 if (!p.birth_date && !p.height_cm && !p.start_weight && !p.goal) { err.textContent = 'Remplis au moins ta date de naissance, ta taille, ton poids ou ton objectif.'; return; }
 const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
-try { await q(sb.rpc('save_my_athlete_profile', { p })); S.myAth = { ...p, height_cm: p.height_cm || null, start_weight: p.start_weight || null, target_weight: p.target_weight || null, student_filled_at: new Date().toISOString() }; toast('Fiche envoyée à Lucas, merci !'); render(); } catch (e) { btn.disabled = false; }
+if (!confirm('Envoyer ta fiche à Lucas ? Tu ne pourras plus la modifier ensuite.')) { btn.disabled = false; return; }
+try { await q(sb.rpc('save_my_athlete_profile', { p })); S.myAth = { student_filled_at: new Date().toISOString() }; toast('Fiche envoyée à Lucas, merci !'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'newpass' || kind === 'chpass') {
 const err = document.getElementById(kind === 'newpass' ? 'np-err' : 'cp-err');
 if (val('p1').length < 8) { err.textContent = 'Au moins 8 caractères.'; return; }
