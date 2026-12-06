@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '3 décembre · 0 h 25';
+const APP_VERSION = '6 décembre · 13 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1553,46 +1553,50 @@ const stu = S.coach.students.find((x) => x.id === D.stuId) || {}; const eff = st
 const e = (x) => esc(x == null ? '' : String(x));
 const sd = (d) => (d >= 0 ? '+' : '') + fmt(d, 1);
 const ex = Object.entries(W.best).map(([k, b]) => ({ b, pb: P && P.best[k] })).filter((x) => x.pb);
+const setTxt = (x) => `<span class="${x.failed ? 'fail' : ''}">${x.load_kg != null ? fmt(num(x.load_kg)) : '—'}×${e(x.reps)}${x.effort != null && x.effort !== '' ? '<sup>@' + e(x.effort) + '</sup>' : ''}${x.failed ? ' ✗' : ''}</span>`;
 const sessions = W.ps.map((p) => {
 const d = D.dss.find((y) => y.planned_session_id === p.id);
+if (!d) return `<div class="ses"><h3>${e(p.name)} <span class="muted">— pas faite</span></h3></div>`;
 const lines = (D.lines || []).filter((l) => l.session_id === p.id).sort((a, b) => a.position - b.position);
-if (!d) return `<section><h3>${e(p.name)} <span class="muted">— pas faite</span></h3></section>`;
-const sets = D.sets.filter((x) => x.done_session_id === d.id);
-const used = new Set();
-const rowsFor = (l) => { const ls = sets.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0)); ls.forEach((x) => used.add(x.id)); const plan = [l.sets ? l.sets + ' × ' + (l.reps || '?') : (l.reps || ''), l.effort_target ? eff + ' ' + l.effort_target : '', l.imposed_load ? l.imposed_load + (/kg|%/i.test(l.imposed_load) ? '' : ' kg') : '', l.tempo ? 'tempo ' + l.tempo : '', l.rest ? 'repos ' + l.rest : ''].filter(Boolean).join(' · ');
-if (!ls.length) return `<tr><td>${e(l.exercise)}${l.set_type ? ' <i>(' + e(l.set_type) + ')</i>' : ''}</td><td>${e(plan)}</td><td colspan="5" class="muted">Pas noté</td></tr>`;
-return ls.map((x, i) => `<tr class="${x.failed ? 'fail' : ''}">${i ? '<td></td><td></td>' : `<td rowspan="1">${e(l.exercise)}${l.set_type ? ' <i>(' + e(l.set_type) + ')</i>' : ''}</td><td>${e(plan)}</td>`}<td>${e(x.label || ('Série ' + (x.set_number || i + 1)))}</td><td>${x.load_kg != null ? fmt(num(x.load_kg)) + ' kg' : '—'}</td><td>${e(x.reps)}</td><td>${e(x.effort)}</td><td>${x.failed ? 'Échec' : ''}</td></tr>`).join(''); };
-const main = lines.map(rowsFor).join('');
-const extra = sets.filter((x) => !used.has(x.id)).map((x) => `<tr class="${x.failed ? 'fail' : ''}"><td>${e(x.exercise)}</td><td class="muted">hors programme</td><td>${e(x.label || ('Série ' + (x.set_number || '')))}</td><td>${x.load_kg != null ? fmt(num(x.load_kg)) + ' kg' : '—'}</td><td>${e(x.reps)}</td><td>${e(x.effort)}</td><td>${x.failed ? 'Échec' : ''}</td></tr>`).join('');
-const ton = sets.filter((x) => !x.failed && num(x.load_kg) > 0 && x.reps > 0).reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
+const sets = D.sets.filter((x) => x.done_session_id === d.id && x.reps > 0); const used = new Set();
+const rows = lines.map((l) => { const ls = sets.filter((x) => x.planned_line_id === l.id).sort((a, b) => (a.set_number || 0) - (b.set_number || 0)); ls.forEach((x) => used.add(x.id));
+const plan = [l.sets ? l.sets + '×' + (l.reps || '?') : (l.reps || ''), l.effort_target ? eff + ' ' + l.effort_target : '', l.imposed_load ? l.imposed_load + (/kg|%/i.test(l.imposed_load) ? '' : ' kg') : ''].filter(Boolean).join(' · ');
+return `<tr><td class="exn">${e(l.exercise)}${l.set_type ? ' <i>' + e(l.set_type) + '</i>' : ''}</td><td class="muted">${e(plan)}</td><td>${ls.length ? ls.map(setTxt).join(' · ') : '<span class="muted">—</span>'}</td></tr>`; }).join('');
+const extra = sets.filter((x) => !used.has(x.id)); const exG = {}; extra.forEach((x) => { (exG[x.exercise || ''] = exG[x.exercise || ''] || []).push(x); });
+const exRows = Object.entries(exG).map(([n, xs]) => `<tr><td class="exn">${e(n)}</td><td class="muted">hors prog.</td><td>${xs.map(setTxt).join(' · ')}</td></tr>`).join('');
+const ton = sets.filter((x) => !x.failed && num(x.load_kg) > 0).reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
 const rems = D.rems.filter((r) => r.done_session_id === d.id);
-return `<section><h3>${e(p.name)}</h3><p class="muted">${e(dtFr(d.performed_at))}${d.duration_s ? ' · ' + Math.round(d.duration_s / 60) + ' min' : ''} · ${fmt(Math.round(ton), 0)} kg${d.readiness ? ' · forme ' + d.readiness + '/10' : ''}${d.difficulty ? ' · difficulté ' + d.difficulty + '/10' : ''}</p>
-<table><thead><tr><th>Exercice</th><th>Prévu</th><th>Série</th><th>Charge</th><th>Reps</th><th>${eff}</th><th></th></tr></thead><tbody>${main}${extra}</tbody></table>
-${rems.map((r) => `<p class="${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️ Douleur' : '💬 Remarque'}${r.exercise ? ' (' + e(r.exercise) + ')' : ''} : ${e(r.body)}</p>`).join('')}
-${d.final_note ? `<p>📝 Mot de fin de séance : ${e(d.final_note)}</p>` : ''}</section>`;
+return `<div class="ses"><h3>${e(p.name)}</h3><p class="muted meta">${e(dtFr(d.performed_at))}${d.duration_s ? ' · ' + Math.round(d.duration_s / 60) + ' min' : ''} · ${fmt(Math.round(ton), 0)} kg${d.readiness ? ' · forme ' + d.readiness + '/10' : ''}${d.difficulty ? ' · diff. ' + d.difficulty + '/10' : ''}</p>
+<table><thead><tr><th>Exercice</th><th>Prévu</th><th>Réalisé (kg × reps)</th></tr></thead><tbody>${rows}${exRows}</tbody></table>
+${rems.map((r) => `<p class="note ${r.is_pain ? 'pain' : ''}">${r.is_pain ? '⚠️' : '💬'}${r.exercise ? ' ' + e(r.exercise) + ' :' : ''} ${e(r.body)}</p>`).join('')}${d.final_note ? `<p class="note">📝 ${e(d.final_note)}</p>` : ''}</div>`;
 }).join('');
 const st = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
 return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Récap ${e(stu.nickname)} ${e(D.prog.week_label)}</title><style>
-@page{size:A4;margin:14mm}body{font-family:Inter,Arial,sans-serif;color:#1d1838;font-size:11pt;margin:0}
-header{border-bottom:3px solid #7A68C8;padding-bottom:8px;margin-bottom:12px}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:9pt}
-h1{margin:4px 0 2px;font-size:20pt}h2{font-size:13pt;margin:16px 0 6px;color:#3A1C7A}h3{font-size:12pt;margin:0 0 2px}
-.muted{color:#6b6585}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.stats div{border:1px solid #ddd6f5;border-radius:8px;padding:6px 8px}.stats span{display:block;font-size:9pt;color:#6b6585}.stats b{font-size:13pt}
-table{width:100%;border-collapse:collapse;margin:6px 0;font-size:10pt}th{text-align:left;background:#efeafd;padding:4px 6px}td{padding:3px 6px;border-bottom:1px solid #eee}tr.fail td{color:#b3261e}
-section{break-inside:avoid;margin:14px 0;padding-top:4px}.up{color:#1b7f4b;font-weight:700}.down{color:#b3261e;font-weight:700}.pain{color:#b3261e}p{margin:4px 0}
-</style></head><body>
-<header><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1><span class="muted">Récap de la semaine${P ? ' · comparé à ' + e(D.prev.week_label) : ''} · édité le ${e(new Date().toLocaleDateString('fr-FR'))}</span></header>
-<div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` (${sd((W.ton - P.ton) / P.ton * 100)} %)` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée totale', Math.round(W.dur / 60) + ' min')}${st('Forme moyenne', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moyenne', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}</div>
-${ex.length ? `<h2>Évolution par exercice (meilleure série)</h2><table><thead><tr><th>Exercice</th><th>${e(D.prev.week_label)}</th><th>${e(D.prog.week_label)}</th><th>1RM estimé</th></tr></thead><tbody>${ex.sort((a, b) => (b.b.v - b.pb.v) - (a.b.v - a.pb.v)).map((x) => { const d = x.b.v - x.pb.v; return `<tr><td>${e(x.b.name)}</td><td>${fmt(x.pb.load)} kg × ${x.pb.reps}</td><td>${fmt(x.b.load)} kg × ${x.b.reps}</td><td class="${d > 0.4 ? 'up' : (d < -0.4 ? 'down' : '')}">${Math.abs(d) <= 0.4 ? '=' : sd(d) + ' kg'}</td></tr>`; }).join('')}</tbody></table>` : ''}
-<h2>Détail des séances</h2>${sessions}
-</body></html>`;
+@page{size:A4 portrait;margin:8mm}html,body{margin:0}body{font-family:Inter,Arial,sans-serif;color:#1d1838;font-size:9pt;width:194mm}
+#pg{width:194mm}
+header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #7A68C8;padding-bottom:4px;margin-bottom:6px}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:7pt}
+h1{margin:1px 0 0;font-size:15pt}h2{font-size:10pt;margin:7px 0 3px;color:#3A1C7A}h3{font-size:10pt;margin:0}
+.muted{color:#6b6585}.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}.stats div{border:1px solid #ddd6f5;border-radius:6px;padding:3px 6px}.stats span{display:block;font-size:7pt;color:#6b6585}.stats b{font-size:10pt}
+table{width:100%;border-collapse:collapse;font-size:8pt}th{text-align:left;background:#efeafd;padding:2px 4px;font-size:7.5pt}td{padding:2px 4px;border-bottom:1px solid #eee;vertical-align:top}
+.evo{columns:2;column-gap:10px}.evo div{break-inside:avoid;display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid #eee;padding:1.5px 0;font-size:8pt}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ses{border:1px solid #ddd6f5;border-radius:6px;padding:5px 6px;break-inside:avoid}.meta{margin:0 0 3px;font-size:7.5pt}
+.exn{font-weight:600;width:30%}.exn i{font-weight:400;color:#6b6585}.fail{color:#b3261e}sup{font-size:6pt;color:#6b6585}
+.up{color:#1b7f4b;font-weight:700}.down{color:#b3261e;font-weight:700}.pain{color:#b3261e}.note{margin:2px 0 0;font-size:7.5pt}
+</style></head><body><div id="pg">
+<header><div><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1></div><span class="muted">Récap de la semaine${P ? ' · vs ' + e(D.prev.week_label) : ''} · ${e(new Date().toLocaleDateString('fr-FR'))}</span></header>
+<div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` <span class="${W.ton >= P.ton ? 'up' : 'down'}">${sd((W.ton - P.ton) / P.ton * 100)} %</span>` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée', Math.round(W.dur / 60) + ' min')}${st('Forme moy.', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moy.', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}</div>
+${ex.length ? `<h2>Évolution par exercice (meilleure série, 1RM estimé)</h2><div class="evo">${ex.sort((a, b) => (b.b.v - b.pb.v) - (a.b.v - a.pb.v)).map((x) => { const d = x.b.v - x.pb.v; return `<div><span><b>${e(x.b.name)}</b> <span class="muted">${fmt(x.pb.load)}×${x.pb.reps} → </span>${fmt(x.b.load)}×${x.b.reps}</span><span class="${d > 0.4 ? 'up' : (d < -0.4 ? 'down' : 'muted')}">${Math.abs(d) <= 0.4 ? '=' : sd(d) + ' kg'}</span></div>`; }).join('')}</div>` : ''}
+<h2>Séances</h2><div class="grid">${sessions}</div>
+</div></body></html>`;
 }
 const WR_ACT = {
 'wr-pdf'() {
 if (!S.wr || !S.wr.data) return;
 const html = weekRecapDoc(); const f = document.createElement('iframe');
 f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
+f.style.width = '210mm'; f.style.height = '297mm'; f.style.visibility = 'hidden';
 f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
-setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression impossible sur cet appareil.', true); } setTimeout(() => f.remove(), 60000); }, 400);
+setTimeout(() => { try { const dc = f.contentDocument; const pg = dc.getElementById('pg'); const maxH = 281 * 96 / 25.4; const hgt = pg.scrollHeight; if (hgt > maxH) { const k = Math.floor(maxH / hgt * 0.97 * 1000) / 1000; pg.style.zoom = k; } f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression impossible sur cet appareil.', true); } setTimeout(() => f.remove(), 60000); }, 400);
 toast('Choisis « Enregistrer au format PDF » dans la fenêtre d’impression');
 },
 async 'wr-xls'(el) {
@@ -1716,7 +1720,7 @@ ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-
 <label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
 </div>
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
-${list.length ? list.map((x, i) => `<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance hors pack')} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
+${list.length ? list.map((x, i) => `<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance hors pack')} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
 </div>`;
 }
 function viewIpForm() {
@@ -1732,6 +1736,7 @@ ${L.map((l, i) => `<div class="ipf-row"><input class="input" list="dl-lib" data-
 </div>
 <div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:150px">Nombre d’exercices<input class="input" type="number" min="0" id="ipf-ex" value="${F.exercises_count != null ? F.exercises_count : ''}" placeholder="${autoEx || ''}"></label><label class="field" style="flex:1;min-width:150px">Nombre de séries<input class="input" type="number" min="0" id="ipf-sets" value="${F.sets_count != null ? F.sets_count : ''}" placeholder="${autoSets || ''}"></label></div>
 <span class="t-12 c-muted">Laisse ces deux cases vides pour les calculer à partir des exercices.</span>
+<label class="field" style="max-width:220px">Difficulté de la séance<select class="input" id="ipf-diff"><option value="">—</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${Number(F.difficulty) === n ? 'selected' : ''}>${n} / 10</option>`).join('')}</select></label>
 <label class="field">Notes<textarea class="textarea" rows="2" id="ipf-notes" placeholder="Ressenti, douleurs, à retravailler…">${esc(F.notes || '')}</textarea></label>
 <div class="row between" style="gap:8px">${F.id ? '<button class="link-btn c-red" data-act="ip-sess-del">Supprimer la séance</button>' : '<span></span>'}<span class="row" style="gap:8px"><button class="btn dark small" data-act="ip-form-close">Annuler</button><button class="btn primary small" data-act="ip-sess-save">Enregistrer</button></span></div>
 <datalist id="dl-lib">${(C.lib || []).map((x) => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>
@@ -1746,6 +1751,7 @@ if (v('ipf-notes') !== undefined) F.notes = v('ipf-notes');
 const ni = (x) => (x === undefined ? undefined : (x === '' ? null : Math.max(0, parseInt(x, 10) || 0)));
 if (v('ipf-ex') !== undefined) F.exercises_count = ni(v('ipf-ex'));
 if (v('ipf-sets') !== undefined) F.sets_count = ni(v('ipf-sets'));
+if (v('ipf-diff') !== undefined) F.difficulty = v('ipf-diff') ? parseInt(v('ipf-diff'), 10) : null;
 document.querySelectorAll('[data-ipl]').forEach((e) => { const l = F.lines[+e.dataset.ipl]; if (l) l[e.dataset.k] = e.dataset.k === 'sets' ? (e.value === '' ? null : parseInt(e.value, 10) || 0) : e.value; });
 }
 const IP_ACT = {
@@ -1770,7 +1776,7 @@ async 'ip-pack-paid'(el) {
 const C = S.coach; const p = C.ip.packs.find((x) => x.id === el.dataset.id); if (!p) return;
 try { await q(sb.from('ip_packs').update({ paid: true, paid_on: isoDay(new Date()) }).eq('id', p.id)); p.paid = true; toast('Pack marqué comme payé'); render(); } catch (e) { /* toast */ }
 },
-'ip-sess-new'(el) { const C = S.coach; C.ipForm = { id: null, client_id: C.ipSel, session_date: isoDay(new Date()), status: el.dataset.status || 'done', lines: [{ name: '', sets: null, reps: '', load: '' }], exercises_count: null, sets_count: null, notes: '' }; if (!C.lib) loadCoachExtras().then(render).catch(() => {}); render(); },
+'ip-sess-new'(el) { const C = S.coach; C.ipForm = { id: null, client_id: C.ipSel, session_date: isoDay(new Date()), status: el.dataset.status || 'done', lines: [{ name: '', sets: null, reps: '', load: '' }], exercises_count: null, sets_count: null, difficulty: null, notes: '' }; if (!C.lib) loadCoachExtras().then(render).catch(() => {}); render(); },
 'ip-sess-open'(el) { const C = S.coach; const x = C.ip.sessions.find((y) => y.id === el.dataset.id); if (!x) return; C.ipForm = { ...x, lines: (Array.isArray(x.lines) ? x.lines : []).map((l) => ({ ...l })), notes: x.notes || '' }; render(); },
 'ip-form-close'() { S.coach.ipForm = null; render(); },
 'ipf-add-line'() { ipReadForm(); S.coach.ipForm.lines.push({ name: '', sets: null, reps: '', load: '' }); render(); const r = document.querySelectorAll('[data-ipl][data-k=name]'); if (r.length) r[r.length - 1].focus(); },
@@ -1778,7 +1784,7 @@ try { await q(sb.from('ip_packs').update({ paid: true, paid_on: isoDay(new Date(
 async 'ip-sess-save'() {
 ipReadForm(); const C = S.coach; const F = C.ipForm; if (!F.session_date) { toast('Choisis une date.', true); return; }
 const lines = F.lines.filter((l) => (l.name || '').trim()).map((l) => ({ name: l.name.trim(), sets: l.sets == null ? null : l.sets, reps: (l.reps || '').trim(), load: (l.load || '').trim() }));
-const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null };
+const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null, difficulty: F.difficulty || null };
 if (row.status === 'planned') row.pack_id = null;
 else if (!F.pack_id || F.status !== 'done') {
 const st = ipState(F.client_id); const p = st.packs.find((pk) => st.done.filter((x) => x.pack_id === pk.id && x.id !== F.id).length < pk.sessions_total);
