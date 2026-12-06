@@ -339,3 +339,12 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .ath-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .ath-wide{grid-column:1/-1}
 .ath-ask{border:1px solid rgba(184,166,255,.45);background:linear-gradient(135deg,rgba(122,104,200,.22),rgba(29,24,56,.9))}
+.meas-seg{flex-wrap:wrap;height:auto;gap:4px}
+.meas-seg button{flex:0 0 auto;padding:6px 10px;font-size:12px}
+.meas-svg{width:100%;max-width:560px;height:auto;display:block;margin-top:6px}
+.meas-svg .mg{stroke:rgba(184,166,255,.12);stroke-width:1}
+.meas-svg .mt{fill:#A9A3C4;font-size:10px;font-family:Inter,sans-serif}
+.meas-svg .mv{fill:#F4F2FB;font-size:11px;font-weight:700;font-family:'Space Grotesk',sans-serif}
+.meas-svg .ml{fill:none;stroke:#B8A6FF;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.meas-svg .md{fill:#B8A6FF;stroke:#1D1838;stroke-width:2}
+.meas-tbl summary{cursor:pointer;margin-top:4px}

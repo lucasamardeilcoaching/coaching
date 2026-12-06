@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 17 h 15';
+const APP_VERSION = '6 décembre · 17 h 35';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -140,6 +140,7 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) || {}; render(); }).catch(() => { S.myAth = null; });
+sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
@@ -476,6 +477,7 @@ ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span cl
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
 ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
+${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
 ${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
 ${photoCard()}
@@ -686,6 +688,57 @@ toast('Image enregistrée');
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
 }
+/* ----- mensurations mensuelles ----- */
+const MEAS = [['chest', 'Poitrine', 'Poitrine'], ['waist', 'Taille', 'Taille'], ['shoulders', 'Épaules', 'Épaules'], ['arm_relaxed', 'Bras à froid', 'Bras froid'], ['arm_flexed', 'Bras contracté', 'Bras contracté'], ['thigh_knee', 'Cuisse (au-dessus du genou)', 'Cuisse genou'], ['thigh_adductor', 'Cuisse adducteurs (endroit le plus gros)', 'Cuisse adduct.'], ['calf', 'Mollet', 'Mollet']];
+const curMonth = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' })); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-01'; };
+const monthFr = (m) => new Date(m + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+const monthShort = (m) => new Date(m + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
+const lastDayFr = () => { const m = curMonth(); const d = new Date(m + 'T12:00:00'); return new Date(d.getFullYear(), d.getMonth() + 1, 0).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }); };
+function measChart(rows, key) {
+const pts = rows.filter((r) => num(r[key]) > 0).map((r) => ({ m: r.month, v: num(r[key]) }));
+if (!pts.length) return '<p class="empty" style="margin:0">Pas encore de valeur pour cette mesure.</p>';
+const W = 360, H = 180, pl = 34, pr = 26, pt = 22, pb = 26;
+const vs = pts.map((p) => p.v); let lo = Math.min(...vs), hi = Math.max(...vs); if (hi - lo < 2) { lo -= 1; hi += 1; } const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+const x = (i) => pts.length === 1 ? (pl + (W - pl - pr) / 2) : pl + i * (W - pl - pr) / (pts.length - 1);
+const y = (v) => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+const path = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+const ticks = [lo + (hi - lo) * 0.15, (lo + hi) / 2, hi - (hi - lo) * 0.15];
+const d = pts.length > 1 ? pts[pts.length - 1].v - pts[0].v : null;
+return `<svg class="meas-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution">
+${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" class="mg"/><text x="${pl - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" class="mt">${fmt(Math.round(t * 2) / 2)}</text>`).join('')}
+<path d="${path}" class="ml"/>
+${pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="4.5" class="md"/><text x="${x(i).toFixed(1)}" y="${(y(p.v) - 10).toFixed(1)}" text-anchor="middle" class="mv">${fmt(p.v)}</text><text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${pts.length > 1 && i === pts.length - 1 ? 'end' : (pts.length > 1 && i === 0 ? 'start' : 'middle')}" class="mt">${monthShort(p.m)}</text>`).join('')}
+</svg>${d != null ? `<span class="t-13 c-lilac">${d > 0 ? '+' : ''}${fmt(d, 1)} cm depuis ${monthFr(pts[0].m)}</span>` : ''}`;
+}
+function measBlock(rows, selKey, actKey) {
+const sel = selKey || 'arm_flexed';
+return `<div class="seg meas-seg" role="tablist">${MEAS.map(([k, , sh]) => `<button role="tab" class="${k === sel ? 'on' : ''}" data-act="${actKey}" data-v="${k}">${sh}</button>`).join('')}</div>
+${measChart(rows, sel)}
+<details class="meas-tbl"><summary class="t-13 c-lilac">Voir le tableau mois par mois</summary><div class="ed-table-wrap"><table class="ed-table"><thead><tr><th>Mois</th>${MEAS.map(([, , sh]) => `<th>${sh}</th>`).join('')}</tr></thead><tbody>${rows.slice().reverse().map((r) => `<tr><td>${monthShort(r.month)}</td>${MEAS.map(([k]) => `<td>${num(r[k]) > 0 ? fmt(num(r[k])) : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+}
+function viewMyMeasures() {
+const cm = curMonth(); const cur = S.meas.find((m) => m.month === cm) || {};
+return `<form class="card" data-form="meas" novalidate><div class="row between"><h2>📏 Mensurations · ${monthFr(cm)}</h2>${cur.id ? '<span class="tag done">Remplies</span>' : '<span class="tag todo">À faire</span>'}</div>
+<span class="t-13 c-muted">En centimètres, à prendre au même moment de la journée (idéalement le matin à jeun). Modifiable jusqu’au ${lastDayFr()} ; le formulaire repart à zéro le mois suivant.</span>
+<div class="ath-grid">${MEAS.map(([k, l]) => `<label class="field">${l}<input class="input" name="${k}" inputmode="decimal" placeholder="cm" value="${num(cur[k]) > 0 ? fmt(num(cur[k])) : ''}"></label>`).join('')}</div>
+<div class="err" id="ms-err" role="alert"></div>
+<button class="btn primary" type="submit">${cur.id ? 'Mettre à jour' : 'Enregistrer mes mensurations'}</button>
+</form>
+${S.meas.length ? `<div class="card"><h2>Évolution de tes mensurations</h2>${measBlock(S.meas, S.measSel, 'meas-sel')}</div>` : ''}`;
+}
+async function loadCoachMeas(id) {
+const C = S.coach; C.meas = C.meas || {}; C.meas[id] = 'loading';
+try { C.meas[id] = (await q(sb.from('measurements').select('*').eq('student_id', id).order('month'))) || []; } catch (e) { C.meas[id] = []; }
+render();
+}
+function viewCoachMeas(id, nick) {
+const C = S.coach; C.meas = C.meas || {}; const rows = C.meas[id];
+if (rows === undefined) { loadCoachMeas(id); return ''; }
+if (rows === 'loading') return '';
+const filled = rows.some((r) => r.month === curMonth());
+return `<div class="card"><div class="row between"><h2>📏 Mensurations</h2><span class="tag ${filled ? 'done' : 'run'}">${monthFr(curMonth())} : ${filled ? 'remplies' : 'pas encore remplies'}</span></div>
+${rows.length ? measBlock(rows, C.measSel, 'cmeas-sel') : `<p class="empty" style="margin:0">${esc(nick)} n’a pas encore rentré de mensurations.</p>`}</div>`;
+}
 function viewProgres() {
 const orms = S.records.filter((r) => r.best_e1rm != null).sort((a, b) => b.best_e1rm - a.best_e1rm).slice(0, 5);
 const weeks = [...new Set(S.best.map((b) => b.week_order))].sort((a, b) => b - a);
@@ -698,6 +751,7 @@ lifts.sort((a, b) => b.now - a.now); lifts = lifts.slice(0, 8);
 }
 return `<div class="screen">
 <div class="head"><span class="kicker">Progression</span><h1 class="lg">Tes progrès</h1></div>
+${S.meas ? viewMyMeasures() : ''}
 ${S.oneRm.length ? `<div class="card accent"><div class="row between" style="margin-bottom:6px"><h2>Tes 1RM testés</h2><span class="t-12 c-muted">notés par Lucas</span></div>${oneRmGroups(S.oneRm).map((x) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${dShort(x.last.tested_on)}${x.prev ? ' · avant : ' + fmt(x.prev.load_kg) + ' kg' : ''}${x.last.note ? ' · ' + esc(x.last.note) : ''}</span></span><span class="row" style="gap:10px">${oneRmDelta(x)}<span class="mid-num">${fmt(x.last.load_kg)} kg</span></span></div>`).join('')}</div>` : ''}
 <div class="card"><div class="row between" style="margin-bottom:6px"><h2>1RM estimés</h2><span class="t-12 c-muted">d’après ta meilleure série</span></div>
 ${orms.length ? orms.map((o) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(o.exercise)}</span><span class="t-12 c-muted">${fmt(o.best_load)} kg × ${o.best_reps}</span></span><span class="mid-num">${fmt(o.best_e1rm, 1)} kg</span></div>`).join('') : '<p class="empty">Note tes premières séries pour voir apparaître tes 1RM estimés.</p>'}
@@ -815,6 +869,7 @@ return `<div class="screen">
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
 ${viewAthlete('stu', stu.id, stu.nickname)}
+${viewCoachMeas(stu.id, stu.nickname)}
 <div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}${d.prog ? blockPill(d.prog) : ''}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
@@ -2336,6 +2391,8 @@ try { await q(sb.from('one_rm').delete().eq('id', r.id)); d.oneRm = d.oneRm.filt
 async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') loadCoachDetail(); else if (S.screen === 'programmes') loadEditor(); else { render(); await markRead(); render(); } },
 ...ED_ACT,
 ...WR_ACT,
+'meas-sel'(el) { S.measSel = el.dataset.v; render(); },
+'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },
 ...COACH2_ACT
 };
 $app.addEventListener('click', (ev) => {
@@ -2392,6 +2449,13 @@ const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; btn.t
 const { data, error } = await sb.auth.signInWithPassword({ email: val('email').trim(), password: val('password') });
 if (error) { btn.disabled = false; btn.textContent = 'Se connecter'; err.textContent = /invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect.' : 'Connexion impossible pour le moment, réessaie.'; return; }
 S.user = data.user; await afterLogin();
+} else if (kind === 'meas') {
+const err = document.getElementById('ms-err'); err.textContent = '';
+const row = { student_id: S.me.id, month: curMonth(), updated_at: new Date().toISOString() }; let n = 0;
+for (const [k, l] of MEAS) { const v = val(k).trim(); if (!v) { row[k] = null; continue; } const x = num(v); if (!(x > 5 && x < 300)) { err.textContent = `Vérifie « ${l} » (en cm, ex. 38,5).`; return; } row[k] = x; n++; }
+if (!n) { err.textContent = 'Remplis au moins une mesure.'; return; }
+const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+try { const r = await q(sb.from('measurements').upsert(row, { onConflict: 'student_id,month' }).select('*').single()); S.meas = S.meas.filter((m) => m.month !== row.month).concat([r || row]).sort((a, b) => a.month.localeCompare(b.month)); toast('Mensurations enregistrées 💪'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'myath') {
 const err = document.getElementById('ma-err'); err.textContent = '';
 const p = {}; ['birth_date', 'sex', 'height_cm', 'start_weight', 'target_weight', 'level', 'phone', 'goal', 'injuries'].forEach((k) => { p[k] = val(k).trim(); });
