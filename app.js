@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 15 h 50';
+const APP_VERSION = '6 décembre · 16 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -901,7 +901,7 @@ ${head}
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 ${p.archived ? '' : (pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`)}
-${!pub ? `<button class="link-btn c-red" data-act="ed-del-week">Supprimer ce brouillon</button>` : ''}
+<button class="link-btn c-red" data-act="ed-del-week">🗑 Supprimer cette semaine</button>
 ${p.archived ? '' : `<button class="link-btn" data-act="ed-hide-week">🙈 Masquer cette semaine</button>`}
 </div>
 ${p.archived ? `<div class="row sched-row hid-banner"><span class="t-13 grow">🙈 <strong>Semaine masquée</strong> : ${esc(stu.nickname)} ne la voit plus dans son app et elle ne compte plus dans ses courbes. Tu peux toujours la consulter et la modifier ici.</span><button class="btn primary small" data-act="ed-unhide-week">Réafficher</button></div>` : ''}
@@ -1112,10 +1112,14 @@ try { await q(sb.from('programs').update({ status: 'draft', publish_at: null }).
 },
 async 'ed-del-week'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
-if (weekStatus(p).key === 'pub') return;
-if (ed.sessions.some((s) => s.done)) { toast('Des séances de cette semaine ont déjà été faites : elle ne peut pas être supprimée.', true); return; }
-if (!confirm(`Supprimer définitivement le brouillon ${p.week_label} et toutes ses séances ?`)) return;
-try { await q(sb.from('programs').delete().eq('id', p.id)); ed.pid = null; toast('Brouillon supprimé'); await loadEditor(); } catch (e) { /* toast */ }
+if (!p) return; const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
+const nDone = ed.sessions.filter((s) => s.done).length; const vis = !p.archived && weekStatus(p).key === 'pub';
+let msg = `Supprimer définitivement ${p.week_label} ?\n\n${ed.sessions.length === 0 ? 'Elle est vide.' : (ed.sessions.length === 1 ? 'Sa séance sera effacée' : `Ses ${ed.sessions.length} séances seront effacées`) + ', sans retour possible.'}`;
+if (vis) msg += `\n\n${stu.nickname || 'L’élève'} la voit actuellement dans son app : elle disparaîtra.`;
+if (nDone) msg += `\n\n⚠️ ${stu.nickname || 'L’élève'} a déjà fait ${nDone} séance${nDone > 1 ? 's' : ''} de cette semaine : tout ce qu’il a noté (charges, reps, remarques) sera effacé, et ses courbes et records seront recalculés sans. Pour garder ces données, utilise plutôt « Masquer cette semaine ».`;
+if (!confirm(msg)) return;
+if (nDone && !confirm(`Dernière confirmation : effacer ${p.week_label} et ${nDone > 1 ? `les ${nDone} séances déjà faites` : 'la séance déjà faite'} ?`)) return;
+try { await q(sb.rpc('delete_week', { pid: p.id })); ed.pid = null; toast(`${p.week_label} supprimée`); await loadEditor(); } catch (e) { /* toast */ }
 },
 async 'ed-add-sess'() {
 const ed = S.coach.ed;
