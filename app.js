@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 16 h 10';
+const APP_VERSION = '6 décembre · 16 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -820,6 +820,7 @@ const LINE_COLS = [
 ['effort_target', 'Effort', 'text', ''],
 ['rest', 'Repos', 'text', ''],
 ['imposed_load', 'Charge', 'text', ''],
+['load_inc', '+ kg / sem.', 'sel', ''],
 ['tempo', 'Tempo', 'text', ''],
 ['variant', 'Variante', 'text', ''],
 ['ramp', 'Montée', 'text', ''],
@@ -943,12 +944,13 @@ const ED_CHOICES = {
 sets: { list: ['1', '2', '3', '4', '5'], other: false },
 reps: { list: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '3-5', '4-6', '5-7', '6-8', '7-9', '8-10', '9-11', '10-12', '11-13', '12-14', '13-15', '10-15', '12-15'], other: true, ask: 'Répétitions (ex. 4-6, 8, AMRAP) :' },
 rest: { list: ['1 min', '2 min', '2-3 min', '3-4 min', '3-5 min'], other: true, ask: 'Repos (ex. 90 s, 4 min) :' },
-tempo: { list: ['3-1-X-0'], other: true, ask: 'Tempo (ex. 2-0-1-0) :' }
+tempo: { list: ['3-1-X-0'], other: true, ask: 'Tempo (ex. 2-0-1-0) :' },
+load_inc: { list: ['2.5', '5', '7.5', '10'], other: true, ask: 'Kilos à ajouter chaque semaine (ex. 1,25) :', label: (v) => '+' + fmt(Number(v)) + ' kg' }
 };
 function edSelect(l, f, kind = 'line') {
 const c = ED_CHOICES[f]; const cur = l[f] == null ? '' : String(l[f]);
 const opts = c.list.slice(); if (cur && !opts.includes(cur)) opts.push(cur);
-return `<select class="ed-in ed-sel" data-ed="${kind}" data-id="${l.id}" data-f="${f}" aria-label="${esc(f)}"><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}${c.other ? '<option value="__other">Autre…</option>' : ''}</select>`;
+return `<select class="ed-in ed-sel ${f === 'load_inc' && cur ? 'inc-on' : ''}" data-ed="${kind}" data-id="${l.id}" data-f="${f}" aria-label="${esc(f)}" ${f === 'load_inc' ? 'title="Kilos ajoutés automatiquement à la charge quand tu dupliques la semaine"' : ''}><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(c.label ? c.label(o) : o)}</option>`).join('')}${c.other ? '<option value="__other">Autre…</option>' : ''}</select>`;
 }
 const edSess = (id) => S.coach.ed.sessions.find((s) => s.id === id);
 const edLine = (id) => { for (const s of S.coach.ed.sessions) { const l = s.lines.find((x) => x.id === id); if (l) return { s, l }; } return null; };
@@ -963,6 +965,7 @@ const o = document.createElement('option'); o.value = typed.trim(); el.appendChi
 }
 let v = el.type === 'checkbox' ? el.checked : el.value.trim();
 if (f === 'sets' || f === 'block_week' || f === 'cycle_len') v = v === '' ? null : (parseInt(v, 10) || null);
+else if (f === 'load_inc') { v = v === '' ? null : num(String(v).replace('+', '').replace(/kg/i, '')); if (v != null && !(v > 0)) { toast('Indique un nombre de kilos positif.', true); render(); return; } }
 else if (f === 'warmup') v = textToWarm(v);
 else if (typeof v === 'string' && v === '' && f !== 'exercise' && f !== 'name' && f !== 'week_label') v = null;
 if ((f === 'exercise' || f === 'name' || f === 'week_label') && !v) { toast('Ce champ ne peut pas être vide.', true); return; }
@@ -991,7 +994,7 @@ await Promise.all(upd);
 }
 function lineCopy(l, sessionId, pos) {
 const o = { session_id: sessionId, position: pos };
-['exercise', 'set_type', 'variant', 'ramp', 'tempo', 'sets', 'reps', 'effort_target', 'rest', 'imposed_load', 'video_url', 'is_strength'].forEach((k) => { o[k] = l[k] == null ? (k === 'is_strength' ? false : null) : l[k]; });
+['exercise', 'set_type', 'variant', 'ramp', 'tempo', 'sets', 'reps', 'effort_target', 'rest', 'imposed_load', 'load_inc', 'video_url', 'is_strength'].forEach((k) => { o[k] = l[k] == null ? (k === 'is_strength' ? false : null) : l[k]; });
 return o;
 }
 async function edCreateWeek(copy) {
@@ -1002,7 +1005,7 @@ const label = (prompt('Nom de la nouvelle semaine :', proposal) || '').trim();
 if (!label) return;
 if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
 try {
-const lastV = ed.progs.find((x) => !x.archived) || ed.progs[0]; const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(lastV), cycLen(lastV));
+const lastV = ed.progs.find((x) => !x.archived) || ed.progs[0]; const prog = await copyProgram(C.stu, copy ? src : null, label, maxOrder + 1, nextBlock(lastV), cycLen(lastV), null, true);
 toast(copy && src ? `Semaine ${label} créée à partir de ${src.week_label} (brouillon)` : `Semaine ${label} créée (brouillon)`);
 await loadEditor(prog.id);
 } catch (e) { await loadEditor(); }
@@ -1331,7 +1334,8 @@ ed.sessions.forEach((s) => s.lines.forEach((l) => { const sg = suggestLoad(l, pr
 return out;
 }
 /* ----- copie de semaine (un ou tous les élèves) ----- */
-async function copyProgram(stuId, src, label, order, block, len, extra) {
+const bumpLoad = (l) => { const inc = num(l.load_inc); const m = String(l.imposed_load || '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(kg)?$/i); if (!(inc > 0) || !m) return l; return { ...l, imposed_load: fmt(num(m[1]) + inc) }; };
+async function copyProgram(stuId, src, label, order, block, len, extra, progress) {
 const prog = await q(sb.from('programs').insert({ student_id: stuId, week_label: label, week_order: order, status: 'draft', block_week: block || null, cycle_len: block ? (len || 4) : null, ...(extra || {}) }).select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at').single());
 if (src) {
 const ss = await q(sb.from('planned_sessions').select('id,name,position,warmup').eq('program_id', src.id).order('position'));
@@ -1340,7 +1344,7 @@ const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('sess
 for (const s of ss) {
 const ns = await q(sb.from('planned_sessions').insert({ program_id: prog.id, name: s.name, position: s.position, warmup: s.warmup }).select('id').single());
 const sl = lines.filter((l) => l.session_id === s.id);
-if (sl.length) await q(sb.from('planned_lines').insert(sl.map((l) => lineCopy(l, ns.id, l.position))));
+if (sl.length) await q(sb.from('planned_lines').insert(sl.map((l) => lineCopy(progress ? bumpLoad(l) : l, ns.id, l.position))));
 }
 }
 return prog;
@@ -1447,7 +1451,7 @@ if (!confirm(`Créer un cycle de ${n} semaines pour ${stu.nickname || 'cet élè
 toast(`Création des ${n} semaines…`);
 try {
 let first = null;
-for (let i = 0; i < n; i++) { const pr = await copyProgram(C.stu, src, labels[i], maxOrder + 1 + i, i + 1, n); if (!first) first = pr; }
+let from = src; for (let i = 0; i < n; i++) { const pr = await copyProgram(C.stu, from, labels[i], maxOrder + 1 + i, i + 1, n, null, true); if (!first) first = pr; from = pr; }
 toast(`Cycle de ${n} semaines créé (brouillons)`); await loadEditor(first && first.id);
 } catch (e) { await loadEditor(); }
 }
@@ -1888,7 +1892,7 @@ if (!todo.length) { toast('Chaque élève a déjà un brouillon ou une semaine p
 const msg = 'Créer un brouillon pour :\n' + todo.map((x) => `• ${x.s.nickname} : ${x.label}${x.last ? ' (copie de ' + x.last.week_label + ')' : ' (vide)'}`).join('\n') + (plan.some((x) => x.skip) ? '\n\nDéjà prêt (ignoré) : ' + plan.filter((x) => x.skip).map((x) => x.s.nickname).join(', ') : '');
 if (!confirm(msg)) return;
 toast('Création des brouillons…');
-try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order, nextBlock(x.last), cycLen(x.last)); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
+try { for (const x of todo) { if (progs.some((p) => p.student_id === x.s.id && norm(p.week_label) === norm(x.label))) continue; await copyProgram(x.s.id, x.last, x.label, x.order, nextBlock(x.last), cycLen(x.last), null, true); } toast(`${todo.length} brouillon${todo.length > 1 ? 's' : ''} créé${todo.length > 1 ? 's' : ''}`); }
 catch (e) { /* toast */ }
 C.ed = null; await loadEditor();
 },
