@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 16 h 30';
+const APP_VERSION = '6 décembre · 16 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -792,6 +792,7 @@ return `<div class="screen">
 <div class="head"><span class="kicker">Espace coach</span><h1>Élèves</h1></div>
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
+${viewAthlete('stu', stu.id, stu.nickname)}
 <div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}${d.prog ? blockPill(d.prog) : ''}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
@@ -1753,6 +1754,7 @@ ${ipPackBar(st)}
 ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-paid" data-id="${st.pack.id}" style="align-self:flex-start">Marquer le pack comme payé</button>` : ''}
 <label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
 </div>
+${viewAthlete('ip', c.id, c.name)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
 ${list.length ? list.map((x, i) => `<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance hors pack')} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
 </div>`;
@@ -1854,6 +1856,55 @@ const C = S.coach; const c = C.ip && C.ip.clients.find((x) => x.id === t.dataset
 const f = t.dataset.f; const v = f === 'name' ? t.value.trim() : t.value;
 if (f === 'name' && !v) { toast('Le nom ne peut pas être vide.', true); t.value = c.name; return; }
 q(sb.from('ip_clients').update({ [f]: v || null }).eq('id', c.id)).then(() => { c[f] = v; edSaved(true); }).catch(() => edSaved(false));
+});
+/* ----- fiche athlète (distanciel + présentiel, visible coach uniquement) ----- */
+const ATH_FIELDS = [
+['birth_date', 'Date de naissance', 'date'], ['sex', 'Sexe', 'sex'], ['height_cm', 'Taille (cm)', 'num'], ['start_weight', 'Poids de départ (kg)', 'num'],
+['target_weight', 'Poids visé (kg)', 'num'], ['start_date', 'Début du suivi', 'date'], ['level', 'Niveau / expérience', 'text'], ['phone', 'Téléphone', 'tel'],
+['goal', 'Objectif', 'area'], ['injuries', 'Blessures / antécédents', 'area'], ['notes', 'Autres infos', 'area']
+];
+const athKey = (k, id) => k + ':' + id;
+function athAge(d) { if (!d) return null; const b = new Date(d + 'T12:00:00'); const n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return a >= 0 && a < 120 ? a : null; }
+function athSummary(a) {
+if (!a) return '';
+const age = athAge(a.birth_date); const h = num(a.height_cm); const w = num(a.start_weight);
+const imc = h > 0 && w > 0 ? w / ((h / 100) ** 2) : null;
+return [age != null ? age + ' ans' : '', a.sex || '', h > 0 ? (h / 100).toFixed(2).replace('.', ',') + ' m' : '', w > 0 ? fmt(w) + ' kg au départ' : '', num(a.target_weight) > 0 ? 'objectif ' + fmt(num(a.target_weight)) + ' kg' : '', imc ? 'IMC ' + fmt(imc, 1) : '', a.start_date ? 'suivi depuis le ' + new Date(a.start_date + 'T12:00:00').toLocaleDateString('fr-FR') : ''].filter(Boolean).join(' · ');
+}
+async function loadAthlete(kind, id) {
+const C = S.coach; C.ath = C.ath || {}; const k = athKey(kind, id); C.ath[k] = C.ath[k] || { loading: true };
+try { const r = await q(sb.from('athlete_profiles').select('*').eq(kind === 'stu' ? 'student_id' : 'ip_client_id', id).maybeSingle()); C.ath[k] = r || {}; } catch (e) { C.ath[k] = {}; }
+render();
+}
+function viewAthlete(kind, id, name) {
+const C = S.coach; C.ath = C.ath || {}; const k = athKey(kind, id); const a = C.ath[k];
+if (!a) { loadAthlete(kind, id); return '<div class="card"><span class="t-13 c-muted">Fiche athlète…</span></div>'; }
+if (a.loading) return '<div class="card"><span class="t-13 c-muted">Fiche athlète…</span></div>';
+const empty = !ATH_FIELDS.some(([f]) => a[f] != null && a[f] !== '');
+const inp = ([f, l, t]) => {
+const v = a[f] == null ? '' : String(a[f]);
+const at = `data-ath="${kind}" data-id="${id}" data-f="${f}"`;
+if (t === 'area') return `<label class="field ath-wide">${l}<textarea class="textarea" rows="2" ${at}>${esc(v)}</textarea></label>`;
+if (t === 'sex') return `<label class="field">${l}<select class="input" ${at}><option value="">—</option>${['Homme', 'Femme'].map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+return `<label class="field">${l}${f === 'birth_date' ? ` <span class="c-lilac t-12" id="ath-age-${id}">${athAge(v) != null ? '(' + athAge(v) + ' ans)' : ''}</span>` : ''}<input class="input" ${at} type="${t === 'num' ? 'text' : t}" ${t === 'num' ? 'inputmode="decimal"' : ''} value="${esc(t === 'num' && v ? fmt(num(v)) : v)}"></label>`;
+};
+return `<details class="card ath" ${empty || C.athOpen === k ? 'open' : ''} data-athk="${k}"><summary class="row between" style="gap:10px"><span class="col"><span class="t-17 t-strong">🪪 Fiche athlète</span><span class="t-13 c-muted" id="ath-sum-${id}">${esc(athSummary(a)) || 'Âge, taille, poids de départ, objectif…'}</span></span><span class="t-12 c-lilac">Modifier ›</span></summary>
+<span class="t-12 c-muted">Visible uniquement par toi. Enregistré automatiquement.</span><span id="ed-status" class="t-13 c-muted" role="status"></span>
+<div class="ath-grid">${ATH_FIELDS.map(inp).join('')}</div></details>`;
+}
+document.addEventListener('toggle', (ev) => { const t = ev.target; if (t.matches && t.matches('details[data-athk]')) S.coach.athOpen = t.open ? t.dataset.athk : (S.coach.athOpen === t.dataset.athk ? null : S.coach.athOpen); }, true);
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-ath]')) return;
+const C = S.coach; const kind = t.dataset.ath, id = t.dataset.id, f = t.dataset.f; const k = athKey(kind, id); const a = (C.ath && C.ath[k]) || {};
+let v = t.value.trim();
+if (['height_cm', 'start_weight', 'target_weight'].includes(f)) { if (v === '') v = null; else { v = num(v); if (!(v > 0)) { toast('Nombre invalide.', true); return; } } }
+else if (v === '') v = null;
+const col = kind === 'stu' ? 'student_id' : 'ip_client_id';
+q(sb.from('athlete_profiles').upsert({ [col]: id, [f]: v, updated_at: new Date().toISOString() }, { onConflict: col }).select('*').single()).then((r) => {
+C.ath[k] = { ...a, ...(r || {}), [f]: v }; edSaved(true);
+const sm = document.getElementById('ath-sum-' + id); if (sm) sm.textContent = athSummary(C.ath[k]) || 'Âge, taille, poids de départ, objectif…';
+const ag = document.getElementById('ath-age-' + id); if (ag && f === 'birth_date') ag.textContent = athAge(v) != null ? '(' + athAge(v) + ' ans)' : '';
+}).catch(() => edSaved(false));
 });
 const COACH2_ACT = {
 ...SD_ACT,
