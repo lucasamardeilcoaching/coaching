@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 16 h 00';
+const APP_VERSION = '6 décembre · 16 h 10';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -884,9 +884,9 @@ if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
 const nHid = ed.progs.filter((w) => w.archived).length;
-const weeks = `<div class="ed-weeks">${ed.progs.filter((w) => !w.archived || ed.showHidden || w.id === ed.pid).map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}</button>`).join('')}${nHid ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
+const weeks = `<div class="ed-weeks">${ed.progs.filter((w) => !w.archived || ed.showHidden || w.id === ed.pid).map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}<span class="wk-eye" role="button" tabindex="0" data-act="ed-quick-hide" data-id="${w.id}" title="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}" aria-label="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}">${w.archived ? '👁' : '🙈'}</span></button>`).join('')}${nHid ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
 const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
-if (!p) return `<div class="screen">${head}${toolbar}<div class="card"><p class="empty">Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.</p></div></div>`;
+if (!p) return `<div class="screen">${head}${ed.progs.length ? `<div class="ed-top">${weeks}${toolbar}</div>` : toolbar}<div class="card"><p class="empty">${nHid && nHid === ed.progs.length ? `Toutes les semaines de ${esc(stu.nickname)} sont masquées. Clique sur « Voir les semaines masquées » pour les retrouver, ou crée une nouvelle semaine.` : `Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.`}</p></div></div>`;
 const ws = weekStatus(p); const pub = ws.key === 'pub';
 const scale = stu.effort_scale === 'RPE' ? 'RPE' : 'RIR'; const step = Number(C.me && C.me.load_step) || 2.5;
 const sugN = ed.prev ? allSuggestions().length : 0;
@@ -1087,6 +1087,16 @@ toast('Fichier téléchargé');
 el.disabled = false; el.textContent = label;
 },
 'ed-toggle-hidden'() { const ed = S.coach.ed; ed.showHidden = !ed.showHidden; if (!ed.showHidden) { const cur = ed.progs.find((x) => x.id === ed.pid); if (cur && cur.archived) { const v = ed.progs.find((x) => !x.archived); ed.pid = v ? v.id : null; ed.sessions = null; render(); loadEditorWeek().then(render); return; } } render(); },
+async 'ed-quick-hide'(el) {
+const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === el.dataset.id); if (!p) return;
+const v = !p.archived;
+try {
+await q(sb.from('programs').update({ archived: v }).eq('id', p.id)); p.archived = v;
+toast(`${p.week_label} ${v ? 'masquée' : 'réaffichée'}`);
+if (v && p.id === ed.pid && !ed.showHidden) { const n = ed.progs.find((x) => !x.archived); ed.pid = n ? n.id : null; ed.sessions = null; render(); await loadEditorWeek(); }
+render();
+} catch (e) { /* toast */ }
+},
 async 'ed-hide-week'() {
 const C = S.coach; const ed = C.ed; const p = ed.progs.find((x) => x.id === ed.pid); if (!p) return; const stu = C.students.find((s) => s.id === C.stu) || {};
 if (!confirm(`Masquer ${p.week_label} ?\n\n${stu.nickname || 'L’élève'} ne la verra plus dans son app (ni dans ses courbes). Rien n’est supprimé : tu pourras la consulter et la réafficher quand tu veux.`)) return;
