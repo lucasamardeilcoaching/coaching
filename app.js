@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 16 h 45';
+const APP_VERSION = '6 décembre · 17 h 05';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -139,6 +139,7 @@ async function loadStudent() {
 const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
+sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) || {}; render(); }).catch(() => { S.myAth = null; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
 S.cur = progs[0] || null; S.prev = progs[1] || null;
@@ -475,6 +476,7 @@ ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span cl
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
 ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
+${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
 ${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
@@ -741,9 +743,28 @@ return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
 </div>
 <form class="composer" data-form="msg"><label class="sr-only" for="msg-in">Écrire un message</label><input id="msg-in" class="input" name="body" autocomplete="off" placeholder="Écris à ton coach…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
 }
+function viewMyAthlete() {
+const a = S.myAth || {}; const v = (f) => esc(a[f] == null ? '' : (['height_cm', 'start_weight', 'target_weight'].includes(f) ? fmt(num(a[f])) : String(a[f])));
+return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma fiche athlète</h2><span class="t-13 c-muted">${a.student_filled_at ? 'Envoyée à Lucas le ' + dtFr(a.student_filled_at) + '. Tu peux la mettre à jour quand tu veux.' : 'Ces infos sont envoyées uniquement à Lucas, pour adapter ton programme.'}</span>
+<div class="ath-grid">
+<label class="field">Date de naissance<input class="input" type="date" name="birth_date" value="${v('birth_date')}"></label>
+<label class="field">Sexe<select class="input" name="sex"><option value="">—</option>${['Homme', 'Femme'].map((o) => `<option ${a.sex === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+<label class="field">Taille (cm)<input class="input" name="height_cm" inputmode="decimal" placeholder="ex. 178" value="${v('height_cm')}"></label>
+<label class="field">Poids actuel (kg)<input class="input" name="start_weight" inputmode="decimal" placeholder="ex. 75,5" value="${v('start_weight')}"></label>
+<label class="field">Poids visé (kg)<input class="input" name="target_weight" inputmode="decimal" value="${v('target_weight')}"></label>
+<label class="field">Niveau<select class="input" name="level"><option value="">—</option>${['Débutant (moins d’1 an)', 'Intermédiaire (1 à 3 ans)', 'Confirmé (plus de 3 ans)'].map((o) => `<option ${a.level === o ? 'selected' : ''}>${o}</option>`).join('')}${a.level && !['Débutant (moins d’1 an)', 'Intermédiaire (1 à 3 ans)', 'Confirmé (plus de 3 ans)'].includes(a.level) ? `<option selected>${esc(a.level)}</option>` : ''}</select></label>
+<label class="field">Téléphone<input class="input" type="tel" name="phone" value="${v('phone')}"></label>
+<label class="field ath-wide">Ton objectif<textarea class="textarea" rows="2" name="goal" placeholder="ex. prendre du muscle, perdre 5 kg, préparer une compétition…">${v('goal')}</textarea></label>
+<label class="field ath-wide">Blessures, douleurs ou antécédents<textarea class="textarea" rows="2" name="injuries" placeholder="Rien à signaler ? Écris « aucune ».">${v('injuries')}</textarea></label>
+</div>
+<div class="err" id="ma-err" role="alert"></div>
+<button class="btn primary" type="submit">${a.student_filled_at ? 'Mettre à jour ma fiche' : 'Envoyer ma fiche à Lucas'}</button>
+</form>`;
+}
 function viewCompte() {
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
+${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
 <label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
 <label class="field">Confirme-le<input class="input" type="password" name="p2" autocomplete="new-password" minlength="8" required></label>
@@ -1861,7 +1882,7 @@ q(sb.from('ip_clients').update({ [f]: v || null }).eq('id', c.id)).then(() => { 
 const ATH_FIELDS = [
 ['birth_date', 'Date de naissance', 'date'], ['sex', 'Sexe', 'sex'], ['height_cm', 'Taille (cm)', 'num'], ['start_weight', 'Poids de départ (kg)', 'num'],
 ['target_weight', 'Poids visé (kg)', 'num'], ['start_date', 'Début du suivi', 'date'], ['level', 'Niveau / expérience', 'text'], ['phone', 'Téléphone', 'tel'],
-['goal', 'Objectif', 'area'], ['injuries', 'Blessures / antécédents', 'area'], ['notes', 'Autres infos', 'area']
+['goal', 'Objectif', 'area'], ['injuries', 'Blessures / antécédents', 'area'], ['notes', '🔒 Mes notes privées (l’élève ne les voit pas)', 'area']
 ];
 const athKey = (k, id) => k + ':' + id;
 function athAge(d) { if (!d) return null; const b = new Date(d + 'T12:00:00'); const n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return a >= 0 && a < 120 ? a : null; }
@@ -1889,7 +1910,7 @@ if (t === 'sex') return `<label class="field">${l}<select class="input" ${at}><o
 return `<label class="field">${l}${f === 'birth_date' ? ` <span class="c-lilac t-12" id="ath-age-${id}">${athAge(v) != null ? '(' + athAge(v) + ' ans)' : ''}</span>` : ''}<input class="input" ${at} type="${t === 'num' ? 'text' : t}" ${t === 'num' ? 'inputmode="decimal"' : ''} value="${esc(t === 'num' && v ? fmt(num(v)) : v)}"></label>`;
 };
 return `<details class="card ath" ${empty || C.athOpen === k ? 'open' : ''} data-athk="${k}"><summary class="row between" style="gap:10px"><span class="col"><span class="t-17 t-strong">🪪 Fiche athlète</span><span class="t-13 c-muted" id="ath-sum-${id}">${esc(athSummary(a)) || 'Âge, taille, poids de départ, objectif…'}</span></span><span class="t-12 c-lilac">Modifier ›</span></summary>
-<span class="t-12 c-muted">Visible uniquement par toi. Enregistré automatiquement.</span><span id="ed-status" class="t-13 c-muted" role="status"></span>
+<span class="t-12 c-muted">${kind === 'stu' ? (a.student_filled_at ? `✅ Remplie par ${esc(name || 'l’élève')} le ${dtFr(a.student_filled_at)}. ` : `⏳ ${esc(name || 'L’élève')} n’a pas encore rempli sa fiche. `) + 'L’élève voit et peut modifier ses infos, sauf tes notes privées.' : 'Visible uniquement par toi.'} Enregistré automatiquement.</span><span id="ed-status" class="t-13 c-muted" role="status"></span>
 <div class="ath-grid">${ATH_FIELDS.map(inp).join('')}</div></details>`;
 }
 document.addEventListener('toggle', (ev) => { const t = ev.target; if (t.matches && t.matches('details[data-athk]')) S.coach.athOpen = t.open ? t.dataset.athk : (S.coach.athOpen === t.dataset.athk ? null : S.coach.athOpen); }, true);
@@ -2370,6 +2391,13 @@ const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; btn.t
 const { data, error } = await sb.auth.signInWithPassword({ email: val('email').trim(), password: val('password') });
 if (error) { btn.disabled = false; btn.textContent = 'Se connecter'; err.textContent = /invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect.' : 'Connexion impossible pour le moment, réessaie.'; return; }
 S.user = data.user; await afterLogin();
+} else if (kind === 'myath') {
+const err = document.getElementById('ma-err'); err.textContent = '';
+const p = {}; ['birth_date', 'sex', 'height_cm', 'start_weight', 'target_weight', 'level', 'phone', 'goal', 'injuries'].forEach((k) => { p[k] = val(k).trim(); });
+for (const k of ['height_cm', 'start_weight', 'target_weight']) { if (p[k]) { const n = num(p[k]); if (!(n > 0)) { err.textContent = 'Vérifie la taille et les poids (des nombres, ex. 178 ou 75,5).'; return; } p[k] = String(n); } }
+if (!p.birth_date && !p.height_cm && !p.start_weight && !p.goal) { err.textContent = 'Remplis au moins ta date de naissance, ta taille, ton poids ou ton objectif.'; return; }
+const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+try { await q(sb.rpc('save_my_athlete_profile', { p })); S.myAth = { ...p, height_cm: p.height_cm || null, start_weight: p.start_weight || null, target_weight: p.target_weight || null, student_filled_at: new Date().toISOString() }; toast('Fiche envoyée à Lucas, merci !'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'newpass' || kind === 'chpass') {
 const err = document.getElementById(kind === 'newpass' ? 'np-err' : 'cp-err');
 if (val('p1').length < 8) { err.textContent = 'Au moins 8 caractères.'; return; }

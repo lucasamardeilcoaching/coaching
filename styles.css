@@ -338,3 +338,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .ath[open] summary .c-lilac{visibility:hidden}
 .ath-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .ath-wide{grid-column:1/-1}
+.ath-ask{border:1px solid rgba(184,166,255,.45);background:linear-gradient(135deg,rgba(122,104,200,.22),rgba(29,24,56,.9))}
