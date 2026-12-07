@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '6 décembre · 17 h 55';
+const APP_VERSION = '7 décembre · 22 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -26,9 +26,9 @@ set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* s
 del(k) { try { localStorage.removeItem(k); } catch (e) { /* stockage indisponible */ } }
 };
 let toastTimer;
-function toast(msg, bad) {
-$toast.textContent = msg; $toast.className = 'toast show' + (bad ? ' bad' : '');
-clearTimeout(toastTimer); toastTimer = setTimeout(() => { $toast.className = 'toast'; }, 2600);
+function toast(msg, bad, cls, ms) {
+$toast.textContent = msg; $toast.className = 'toast show' + (bad ? ' bad' : '') + (cls ? ' ' + cls : '');
+clearTimeout(toastTimer); toastTimer = setTimeout(() => { $toast.className = 'toast'; }, ms || 2600);
 }
 async function q(promise, quiet) {
 const { data, error } = await promise;
@@ -141,6 +141,8 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) || {}; render(); }).catch(() => { S.myAth = null; });
+sb.from('bodyweights').select('day,weight').eq('student_id', S.me.id).order('day').then(({ data }) => { S.bw = data || []; render(); }).catch(() => { S.bw = []; });
+sb.from('checkins').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(20).then(({ data }) => { S.ci = data || []; render(); }).catch(() => { S.ci = []; });
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
@@ -541,6 +543,7 @@ return `<div class="screen">
 <div class="ex-tabs" role="tablist" aria-label="Exercices de la séance">${sess.ex.map((x, i) => `<button role="tab" aria-selected="${i === sel}" class="ex-tab ${i === sel ? 'sel' : ''} ${fin[i] ? 'fin' : ''}" data-act="pick-ex" data-i="${i}"><span class="n">${i + 1} · ${esc(x.name)}</span><span class="c">${fin[i] ? 'Terminé ✓' : doneIn(x) + ' / ' + x.sets.length}</span></button>`).join('')}</div>
 <div class="head" style="gap:8px"><h1 style="font-size:26px">${esc(e.name)}</h1>${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}${e.video ? `<a href="${esc(e.video)}" target="_blank" rel="noopener" class="row t-14 t-strong" style="text-decoration:none;min-height:36px;gap:8px">${svg('M10 8l6 4-6 4z M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 20, '#B8A6FF')}Voir la vidéo de l’exercice</a>` : ''}</div>
 <div class="rest-hint">${svg('M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2 2M9 2h6', 20, '#B8A6FF')}<span><span class="c-muted">Repos conseillé : </span><strong>${esc(e.rest || '2 min (par défaut)')}</strong></span></div>
+${viewCalc(sess, e)}
 <div class="sets">${e.sets.map((s, i) => viewSet(sess, e, s, i)).join('')}<p class="scale-help">${scaleHelp()}</p></div>
 <label class="field">Remarque sur cet exercice<textarea class="textarea" rows="3" data-remark="${sel}" placeholder="Ressenti, difficulté, douleur, question pour ton coach…">${esc(remTxt)}</textarea></label>
 ${!isFin ? `<button class="btn ghost-green" data-act="as-planned">Tout fait comme prévu</button><button class="btn green" data-act="finish-ex">${CHECK.replace('stroke-width', 'stroke="#0F2A1C" stroke-width')}Terminer cet exercice</button>` : `<div class="fin-box"><span class="t-14 t-strong c-green">Exercice terminé ✓</span><button class="link-btn" data-act="reopen-ex">Rouvrir</button></div>${nextTodo ? `<button class="btn outline" data-act="pick-ex" data-i="${nextTodo.idx}">Passer à : ${esc(nextTodo.name)}</button>` : ''}`}
@@ -554,7 +557,7 @@ const v = S.vals[s.key] || {};
 const done = !!s.doneRow;
 const busy = S.busy[s.key];
 return `<div class="set ${done ? 'done' : ''}" data-set="${esc(s.key)}">
-<div class="set-head"><span class="set-label">${esc(info.label)}${done ? ' ✓' : ''}</span><span class="set-target">${esc(info.target)}</span></div>
+<div class="set-head"><span class="set-label">${esc(info.label)}${done ? ' ✓' : ''}${done && S.run && S.run.prs && S.run.prs.some((p) => p.setId === s.doneRow.id) ? ' <span class="pr-tag">🏆 Record</span>' : ''}</span><span class="set-target">${esc(info.target)}</span></div>
 ${info.lastTxt ? `<span class="set-last">Semaine dernière : ${esc(info.lastTxt)}</span>` : ''}
 ${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coach : ${fmt(info.imposed)} kg</span>` : ''}
 <div class="set-grid">
@@ -580,6 +583,7 @@ return `<div class="screen">
 <div class="recap-in">
 <div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
 <div class="recap-grow"></div>
+${b.prs && b.prs.length ? `<span class="recap-pr">🏆 ${b.prs.length > 1 ? b.prs.length + ' records battus' : 'Nouveau record'} · ${esc(b.prs.map((p) => p.name).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '))}</span>` : ''}
 <span class="recap-kicker">Séance terminée</span>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-stats">
@@ -665,6 +669,7 @@ y = by - 40;
 x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif';
 const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 84; }
 x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; sp('3px'); x.fillText('SÉANCE TERMINÉE', M, y + 8); sp('0px');
+if (b.prs && b.prs.length) { const t = '🏆 ' + (b.prs.length > 1 ? b.prs.length + ' records battus' : 'Nouveau record') + ' · ' + b.prs.map((p) => p.name).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '); x.font = '700 34px Inter, sans-serif'; const tw = Math.min(W - 2 * M, x.measureText(t).width + 56); const ty = y - 80; x.fillStyle = 'rgba(255,214,102,.18)'; x.beginPath(); x.roundRect(M, ty, tw, 58, 29); x.fill(); x.fillStyle = '#FFD666'; x.fillText(clip(x, t, tw - 56), M + 28, ty + 41); }
 return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function wrapText(x, txt, max) {
@@ -688,6 +693,122 @@ toast('Image enregistrée');
 }
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
+}
+/* ----- poids de corps ----- */
+const dayShort = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+function bwStats(rows) {
+const r = rows.slice().sort((a, b) => a.day.localeCompare(b.day)); if (!r.length) return null;
+const last = r[r.length - 1]; const t = new Date(last.day + 'T12:00:00');
+const inWin = (end, days) => r.filter((x) => { const d = (end - new Date(x.day + 'T12:00:00')) / 864e5; return d >= 0 && d < days; });
+const avg = (xs) => (xs.length ? xs.reduce((a, x) => a + num(x.weight), 0) / xs.length : null);
+const a7 = avg(inWin(t, 7)); const p = new Date(t); p.setDate(p.getDate() - 7); const a7p = avg(inWin(p, 7));
+return { last, a7, d7: a7 != null && a7p != null ? a7 - a7p : null, first: r[0] };
+}
+function bwChart(rows) {
+const r = rows.slice().sort((a, b) => a.day.localeCompare(b.day)).slice(-90); if (!r.length) return '';
+const W = 360, H = 170, pl = 34, pr = 14, pt = 16, pb = 24;
+const t0 = new Date(r[0].day + 'T12:00:00'), t1 = new Date(r[r.length - 1].day + 'T12:00:00'); const span = Math.max(1, (t1 - t0) / 864e5);
+const ma = r.map((x) => { const d = new Date(x.day + 'T12:00:00'); const w = r.filter((y) => { const k = (d - new Date(y.day + 'T12:00:00')) / 864e5; return k >= 0 && k < 7; }); return w.reduce((a, y) => a + num(y.weight), 0) / w.length; });
+const vs = r.map((x) => num(x.weight)); let lo = Math.min(...vs), hi = Math.max(...vs); if (hi - lo < 1.5) { lo -= 0.75; hi += 0.75; } const pd = (hi - lo) * 0.12; lo -= pd; hi += pd;
+const X = (x) => pl + ((new Date(x.day + 'T12:00:00') - t0) / 864e5) / span * (W - pl - pr) * (r.length > 1 ? 1 : 0) + (r.length > 1 ? 0 : (W - pl - pr) / 2);
+const Y = (v) => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+const ticks = [lo + (hi - lo) * 0.2, (lo + hi) / 2, hi - (hi - lo) * 0.2];
+return `<svg class="meas-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe de poids">
+${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" class="mg"/><text x="${pl - 5}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end" class="mt">${fmt(Math.round(t * 2) / 2)}</text>`).join('')}
+${r.length > 1 ? `<path d="${r.map((x, i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(ma[i]).toFixed(1)}`).join(' ')}" class="ml"/>` : ''}
+${r.map((x) => `<circle cx="${X(x).toFixed(1)}" cy="${Y(num(x.weight)).toFixed(1)}" r="3" class="bw-d"/>`).join('')}
+<text x="${pl}" y="${H - 5}" class="mt">${dayShort(r[0].day)}</text>${r.length > 1 ? `<text x="${W - pr}" y="${H - 5}" text-anchor="end" class="mt">${dayShort(r[r.length - 1].day)}</text>` : ''}
+</svg><span class="t-12 c-muted">Points : chaque pesée · Ligne : moyenne sur 7 jours</span>`;
+}
+function bwSummary(rows) {
+const st = bwStats(rows); if (!st) return '';
+return `<div class="sd-stats"><div><span>Dernière pesée</span><strong>${fmt(num(st.last.weight))} kg</strong><small class="c-muted">${dayShort(st.last.day)}</small></div><div><span>Moyenne 7 j</span><strong>${fmt(st.a7, 1)} kg</strong>${st.d7 != null ? `<small class="c-lilac">${st.d7 > 0 ? '+' : ''}${fmt(st.d7, 1)} kg / sem.</small>` : ''}</div><div><span>Depuis le début</span><strong>${(num(st.last.weight) - num(st.first.weight)) > 0 ? '+' : ''}${fmt(num(st.last.weight) - num(st.first.weight), 1)} kg</strong><small class="c-muted">${dayShort(st.first.day)}</small></div></div>`;
+}
+function viewMyWeight() {
+const today = isoDay(new Date()); const cur = S.bw.find((x) => x.day === today);
+return `<form class="card" data-form="bw" novalidate><div class="row between"><h2>⚖️ Poids de corps</h2>${cur ? '<span class="tag done">Pesé aujourd’hui</span>' : ''}</div>
+<span class="t-13 c-muted">Idéalement le matin, à jeun, après être passé aux toilettes. Une pesée par jour ou par semaine, c’est toi qui vois.</span>
+<div class="row" style="gap:8px;align-items:flex-end"><label class="field grow">Poids du jour (kg)<input class="input" name="weight" inputmode="decimal" placeholder="ex. 78,4" value="${cur ? fmt(num(cur.weight)) : ''}"></label><button class="btn primary small" type="submit" style="height:46px">${cur ? 'Mettre à jour' : 'Enregistrer'}</button></div>
+<div class="err" id="bw-err" role="alert"></div>
+${S.bw.length ? bwSummary(S.bw) + bwChart(S.bw) : ''}
+</form>`;
+}
+async function loadCoachX(table, id, order) {
+const C = S.coach; C.x = C.x || {}; const k = table + ':' + id; C.x[k] = 'loading';
+try { C.x[k] = (await q(sb.from(table).select('*').eq('student_id', id).order(order, { ascending: table !== 'checkins' }).limit(table === 'checkins' ? 12 : 400))) || []; } catch (e) { C.x[k] = []; }
+render();
+}
+function coachX(table, id, order) { const C = S.coach; C.x = C.x || {}; const v = C.x[table + ':' + id]; if (v === undefined) { loadCoachX(table, id, order); return null; } return v === 'loading' ? null : v; }
+function viewCoachWeight(id, nick) {
+const rows = coachX('bodyweights', id, 'day'); if (!rows) return '';
+return `<div class="card"><h2>⚖️ Poids de corps</h2>${rows.length ? bwSummary(rows) + bwChart(rows) : `<p class="empty" style="margin:0">${esc(nick)} n’a pas encore noté de pesée.</p>`}</div>`;
+}
+/* ----- check-in de la semaine ----- */
+const CI = [['sleep', 'Sommeil', '1 = très mauvais · 10 = excellent'], ['stress', 'Stress', '1 = très stressé · 10 = très serein'], ['nutrition', 'Nutrition', '1 = pas du tout respectée · 10 = parfaite'], ['energy', 'Énergie', '1 = épuisé · 10 = au top']];
+function viewCheckinForm(wk) {
+const c = S.ci.find((x) => x.week_start === wk) || {};
+return `<form class="card" data-form="checkin" novalidate><div class="row between"><h2>🗒️ Check-in de la semaine</h2>${c.week_start ? '<span class="tag done">Envoyé</span>' : '<span class="tag todo">À faire</span>'}</div>
+<span class="t-13 c-muted">Note ta semaine de 1 à 10. Ça aide Lucas à ajuster ton programme.</span>
+${CI.map(([k, l, h]) => `<div class="ci-row"><span class="col"><span class="t-14 t-strong">${l}</span><span class="t-12 c-muted">${h}</span></span><div class="ci-grid">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<label class="ci-n"><input type="radio" name="${k}" value="${n}" ${Number(c[k]) === n ? 'checked' : ''}><span style="--h:${Math.round((n - 1) * 13)}">${n}</span></label>`).join('')}</div></div>`).join('')}
+<label class="field">Un commentaire sur ta semaine ?<textarea class="textarea" rows="2" name="comment" placeholder="Fatigue, travail, alimentation, motivation…">${esc(c.comment || '')}</textarea></label>
+<div class="err" id="ci-err" role="alert"></div>
+<button class="btn primary" type="submit">${c.week_start ? 'Mettre à jour mon check-in' : 'Envoyer mon check-in'}</button>
+</form>`;
+}
+function viewCoachCheckins(id, nick) {
+const rows = coachX('checkins', id, 'week_start'); if (!rows) return '';
+const cell = (v) => (v ? `<td class="ci-c" style="--h:${Math.round((v - 1) * 13)}">${v}</td>` : '<td class="c-muted">—</td>');
+return `<div class="card"><h2>🗒️ Check-ins de la semaine</h2>${rows.length ? `<div class="ed-table-wrap"><table class="pay-hist"><thead><tr><th>Semaine du</th>${CI.map(([, l]) => `<th>${l}</th>`).join('')}<th>Commentaire</th></tr></thead><tbody>${rows.slice(0, 8).map((r) => `<tr><td>${dayShort(r.week_start)}</td>${CI.map(([k]) => cell(r[k])).join('')}<td class="ci-com">${esc(r.comment || '')}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty" style="margin:0">${esc(nick)} n’a pas encore rempli de check-in.</p>`}</div>`;
+}
+/* ----- calculateur de disques & échauffement ----- */
+const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
+function platesFor(total, bar) {
+let side = (total - bar) / 2; if (side < 0) return null; const out = [];
+for (const p of PLATES) { while (side >= p - 1e-6) { out.push(p); side -= p; } }
+return { out, rest: Math.round(side * 2 * 100) / 100 };
+}
+const r25 = (v) => Math.round(v / 2.5) * 2.5;
+function calcBody(load, bar) {
+if (!(load > 0)) return '<span class="t-13 c-muted">Indique une charge pour voir les disques.</span>';
+const pl = (t) => { const p = platesFor(t, bar); if (!p) return '<span class="c-muted">barre seule</span>'; return p.out.length ? p.out.map((x) => `<span class="plate p${String(x).replace('.', '_')}">${fmt(x)}</span>`).join('') + (p.rest ? `<span class="t-12 c-muted"> (+${fmt(p.rest)} kg à ajuster)</span>` : '') : '<span class="c-muted">barre seule</span>'; };
+const warm = [];
+if (load >= 40) {
+if (bar > 0) warm.push([bar, 10]);
+[[0.4, 8], [0.6, 5], [0.75, 3], [0.85, 2], [0.92, 1]].forEach(([k, reps]) => { const t = Math.max(bar, r25(load * k)); if ((k <= 0.75 || load >= 80) && (k < 0.92 || load >= 120) && !warm.some((w) => w[0] === t) && t < load) warm.push([t, reps]); });
+}
+return `<div class="calc-main"><span class="t-13 c-muted">Par côté pour <strong class="c-lilac">${fmt(load)} kg</strong>${bar ? ` (barre ${bar} kg)` : ''} :</span><div class="plates">${bar ? pl(load) : '<span class="t-13 c-muted">Sans barre : charge totale à répartir.</span>'}</div></div>
+${warm.length ? `<div class="calc-warm"><span class="t-13 t-strong">Échauffement proposé</span>${warm.map(([t, reps]) => `<div class="row between warm-row"><span class="t-14"><strong>${fmt(t)} kg</strong> × ${reps}</span><span class="plates sm">${bar ? pl(t) : ''}</span></div>`).join('')}<span class="t-12 c-muted">Repos court (1 min) entre les séries d’échauffement. Ne les note pas dans l’appli.</span></div>` : ''}`;
+}
+function viewCalc(sess, e) {
+const k = 'calc:' + e.key; const open = S.calcOpen === k;
+const first = e.sets.find((s) => !s.doneRow) || e.sets[0]; const info = first ? setInfo(sess, e, first, e.sets.indexOf(first)) : {};
+const v = first ? (S.vals[first.key] || {}) : {};
+const load = num(S.calcLoad && S.calcLoad[k]) || num(v.kg) || (info.imposed != null ? info.imposed : (info.last ? num(info.last.load_kg) : null)) || null;
+const bar = S.calcBar != null ? S.calcBar : 20;
+return `<div class="calc ${open ? 'open' : ''}"><button class="calc-btn" data-act="calc-toggle" data-k="${k}">🏋️ Disques & échauffement <span class="c-muted">${open ? '▲' : '▼'}</span></button>
+${open ? `<div class="calc-in"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="field" style="flex:1;min-width:110px">Charge visée (kg)<input class="input" inputmode="decimal" data-calc-load="${k}" value="${load ? fmt(load) : ''}"></label><label class="field" style="flex:1;min-width:110px">Barre<select class="input" data-calc-bar="1">${[[20, 'Olympique 20 kg'], [15, 'Femme 15 kg'], [10, 'EZ / courte 10 kg'], [0, 'Sans barre']].map(([b, l]) => `<option value="${b}" ${b === bar ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div id="calc-body">${calcBody(load, bar)}</div></div>` : ''}</div>`;
+}
+document.addEventListener('input', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-calc-load]')) return;
+S.calcLoad = S.calcLoad || {}; S.calcLoad[t.dataset.calcLoad] = t.value;
+const b = document.getElementById('calc-body'); if (b) b.innerHTML = calcBody(num(t.value), S.calcBar != null ? S.calcBar : 20);
+});
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-calc-bar]')) return;
+S.calcBar = Number(t.value); const li = document.querySelector('[data-calc-load]'); const b = document.getElementById('calc-body'); if (b) b.innerHTML = calcBody(num(li && li.value), S.calcBar);
+});
+/* ----- records en séance ----- */
+function checkPR(name, row) {
+if (!row || row.failed || !(row.reps > 0) || !(num(row.load_kg) > 0) || row.reps > 15) return;
+const load = num(row.load_kg); const e1 = e1rm(load, row.reps);
+const rec = S.records.find((r) => norm(r.exercise) === norm(name));
+if (!rec) { S.records.push({ exercise: name, best_load: load, best_reps: row.reps, best_e1rm: Math.round(e1 * 10) / 10 }); return; }
+const prevE = num(rec.best_e1rm) || 0, prevL = num(rec.best_load) || 0;
+const isE = e1 > prevE + 0.05, isL = load > prevL + 0.01; if (!isE && !isL) return;
+S.run.prs = S.run.prs || []; S.run.prs.push({ name, setId: row.id, load, reps: row.reps, e1: Math.round(e1 * 10) / 10, prevE, prevL });
+toast(isL ? `🏆 Nouveau record sur ${name} : ${fmt(load)} kg (avant ${fmt(prevL)} kg) !` : `🏆 Nouveau record sur ${name} : 1RM estimé ${fmt(e1, 1)} kg (avant ${fmt(prevE, 1)}) !`, false, 'pr', 4500);
+if (navigator.vibrate) try { navigator.vibrate([80, 60, 80]); } catch (e) { /* ignore */ }
+rec.best_e1rm = Math.max(prevE, e1); rec.best_load = Math.max(prevL, load); if (isL) rec.best_reps = row.reps;
 }
 /* ----- mensurations mensuelles ----- */
 const MEAS = [['chest', 'Poitrine', 'Poitrine'], ['waist', 'Taille', 'Taille'], ['shoulders', 'Épaules', 'Épaules'], ['arm_relaxed', 'Bras à froid', 'Bras froid'], ['arm_flexed', 'Bras contracté', 'Bras contracté'], ['thigh_knee', 'Cuisse (au-dessus du genou)', 'Cuisse genou'], ['thigh_adductor', 'Cuisse adducteurs (endroit le plus gros)', 'Cuisse adduct.'], ['calf', 'Mollet', 'Mollet']];
@@ -752,6 +873,7 @@ lifts.sort((a, b) => b.now - a.now); lifts = lifts.slice(0, 8);
 }
 return `<div class="screen">
 <div class="head"><span class="kicker">Progression</span><h1 class="lg">Tes progrès</h1></div>
+${S.bw ? viewMyWeight() : ''}
 ${S.meas ? viewMyMeasures() : ''}
 ${S.oneRm.length ? `<div class="card accent"><div class="row between" style="margin-bottom:6px"><h2>Tes 1RM testés</h2><span class="t-12 c-muted">notés par Lucas</span></div>${oneRmGroups(S.oneRm).map((x) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${dShort(x.last.tested_on)}${x.prev ? ' · avant : ' + fmt(x.prev.load_kg) + ' kg' : ''}${x.last.note ? ' · ' + esc(x.last.note) : ''}</span></span><span class="row" style="gap:10px">${oneRmDelta(x)}<span class="mid-num">${fmt(x.last.load_kg)} kg</span></span></div>`).join('')}</div>` : ''}
 <div class="card"><div class="row between" style="margin-bottom:6px"><h2>1RM estimés</h2><span class="t-12 c-muted">d’après ta meilleure série</span></div>
@@ -774,6 +896,7 @@ return `<div class="screen">
 <button class="link-btn" data-act="go" data-to="accueil" style="align-self:flex-start;text-decoration:none;padding:0">← Accueil</button>
 <div class="head"><span class="kicker">Bilan photo</span><h1 class="lg">${editable ? 'Tes photos de la semaine' : 'Bilan précédent'}</h1><span class="sub">${weekLabel(sel)} · ${rows.length}/6 photos</span></div>
 ${editable ? `<div class="card flat"><span class="t-14" style="line-height:1.5">Une photo à froid et une en pose pour chaque côté. Pour les poses, choisis celle que tu veux et note-la si tu le souhaites. Même endroit et même lumière chaque semaine pour bien voir l’évolution.</span><span class="t-12 c-muted">Tes photos ne sont visibles que par toi et Lucas.</span></div>` : ''}
+${editable && S.ci ? viewCheckinForm(wk) : ''}
 ${photoWeekPicker(weeks, sel)}
 ${photoGrid(rows, editable)}
 ${editable && rows.length === 6 ? '<span class="t-14 c-green t-strong" style="text-align:center">Bilan photo complet ✓ Lucas le reçoit automatiquement.</span>' : ''}
@@ -871,6 +994,8 @@ return `<div class="screen">
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
 ${viewAthlete('stu', stu.id, stu.nickname)}
+${viewCoachWeight(stu.id, stu.nickname)}
+${viewCoachCheckins(stu.id, stu.nickname)}
 ${viewCoachMeas(stu.id, stu.nickname)}
 <div class="card"><div class="row between"><span class="col"><span class="t-12 c-muted">Programme en ligne</span><span class="t-17 t-strong">${d.prog ? 'Semaine ' + esc(d.prog.week_label) : 'Aucun programme'}${d.prog ? blockPill(d.prog) : ''}</span></span>${d.prog ? statusTag(d.prog) : ''}</div>
 <span class="t-13 c-muted">Échelle d’effort : ${esc(stu.effort_scale || 'RIR')}${d.avgW ? ' · poids moyen 7 j : ' + d.avgW : ''}</span></div>
@@ -2271,7 +2396,7 @@ f.s.doneRow = null;
 if (f.s.extra) f.e.sets.splice(f.i, 1);
 } else {
 const ok = await saveSet(sess, f.e, f.s, f.i, v);
-if (ok) startRest(f.e);
+if (ok) { checkPR(f.e.name, f.s.doneRow); startRest(f.e); }
 }
 } catch (e) { /* toast déjà affiché */ }
 S.busy[key] = false; render();
@@ -2344,7 +2469,7 @@ const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0),
 try { const up = { duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }; if (diff) up.difficulty = diff; await q(sb.from('done_sessions').update(up).eq('id', ds.id)); ds.duration_s = duration; ds.tonnage_kg = tonnage; if (diff) ds.difficulty = diff; } catch (e) { return; }
 const rems = S.remarks[ds.id] || [];
 S.bilan = {
-name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
+prs: (S.run && S.run.prs) || [], name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
 quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
@@ -2463,6 +2588,7 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 ...ED_ACT,
 ...WR_ACT,
 'meas-sel'(el) { S.measSel = el.dataset.v; render(); },
+'calc-toggle'(el) { S.calcOpen = S.calcOpen === el.dataset.k ? null : el.dataset.k; render(); },
 'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },
 ...COACH2_ACT
 };
@@ -2520,6 +2646,17 @@ const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; btn.t
 const { data, error } = await sb.auth.signInWithPassword({ email: val('email').trim(), password: val('password') });
 if (error) { btn.disabled = false; btn.textContent = 'Se connecter'; err.textContent = /invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect.' : 'Connexion impossible pour le moment, réessaie.'; return; }
 S.user = data.user; await afterLogin();
+} else if (kind === 'bw') {
+const err = document.getElementById('bw-err'); err.textContent = ''; const w = num(val('weight'));
+if (!(w > 20 && w < 400)) { err.textContent = 'Indique ton poids en kg (ex. 78,4).'; return; }
+const row = { student_id: S.me.id, day: isoDay(new Date()), weight: Math.round(w * 10) / 10 }; const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+try { await q(sb.from('bodyweights').upsert(row, { onConflict: 'student_id,day' })); S.bw = S.bw.filter((x) => x.day !== row.day).concat([row]); toast('Pesée enregistrée ✓'); render(); } catch (e) { btn.disabled = false; }
+} else if (kind === 'checkin') {
+const err = document.getElementById('ci-err'); err.textContent = '';
+const row = { student_id: S.me.id, week_start: curWeek(), updated_at: new Date().toISOString() };
+for (const [k, l] of CI) { const el = f.querySelector(`input[name="${k}"]:checked`); if (!el) { err.textContent = `Choisis une note pour « ${l} ».`; return; } row[k] = Number(el.value); }
+row.comment = val('comment').trim() || null; const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+try { await q(sb.from('checkins').upsert(row, { onConflict: 'student_id,week_start' })); S.ci = [row].concat(S.ci.filter((x) => x.week_start !== row.week_start)); toast('Check-in envoyé à Lucas ✓'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'meas') {
 const err = document.getElementById('ms-err'); err.textContent = '';
 const row = { student_id: S.me.id, month: curMonth(), updated_at: new Date().toISOString() }; let n = 0;
