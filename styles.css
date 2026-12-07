@@ -382,3 +382,8 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .plates.sm .plate{min-width:26px;height:24px;font-size:11px;border-radius:6px}
 .plate.p25{background:#D64545}.plate.p20{background:#3D6FD6}.plate.p15{background:#D6B83D;color:#222}.plate.p10{background:#3DA46A}.plate.p5{background:#EEE;color:#222}.plate.p2_5{background:#888}.plate.p1_25{background:#AAA;color:#222}
 .warm-row{padding:4px 0;border-top:1px solid rgba(184,166,255,.08);gap:8px}
+
+.ci-due{border-color:rgba(255,214,102,.55)!important;box-shadow:0 0 0 1px rgba(255,214,102,.25)}
+.ci-hist{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid rgba(184,166,255,.1)}
+.ci-pills{display:flex;flex-wrap:wrap;gap:4px}
+.ci-pill{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;color:hsl(calc(var(--h) * 1deg),62%,72%);background:hsla(calc(var(--h) * 1deg),62%,72%,.12)}

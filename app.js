@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 21 h 05';
+const APP_VERSION = '7 décembre · 21 h 20';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -46,6 +46,7 @@ prog: 'M3 20h18M6 16l4-5 4 3 6-8',
 chat: 'M4 5h16v11H8l-4 4z',
 user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
 pulse: 'M3 12h4l3-8 4 16 3-8h4',
+clip: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M8 12l2.5 2.5L16 9',
 group: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6'
 };
 const svg = (d, size = 20, stroke = 'currentColor', w = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
@@ -464,9 +465,10 @@ case 'messages': body = viewMessages(); break;
 case 'compte': body = viewCompte(); break;
 case 'records': body = viewRecords(); break;
 case 'photos': body = viewPhotos(); break;
+case 'checkin': body = viewCheckin(); break;
 default: body = viewAccueil();
 }
-return body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['messages', 'Messages', ICON.chat, unread || '']]);
+return body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['checkin', 'Check-in', ICON.clip, ciDue() ? '!' : ''], ['messages', 'Messages', ICON.chat, unread || '']]);
 }
 function viewAccueil() {
 const name = (S.me.first_name || S.me.nickname || '').trim();
@@ -483,6 +485,7 @@ ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-mute
 ${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
 ${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
+${ciCard(true)}
 ${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
 <button class="tap card row" data-act="go" data-to="records" style="flex-direction:row;min-height:56px">${svg('M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3', 22, '#B8A6FF')}<span class="grow t-14 t-strong">Mes records</span><span class="t-13 c-muted">${S.records.length} exercices →</span></button>
@@ -498,6 +501,7 @@ const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.lengt
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${ciCard(true)}
 ${photoCard()}
 <div class="card"><h2>Poids à jeun &amp; pas</h2>
 <div class="log-head"><span>Jour</span><span>Poids (kg)</span><span>Pas</span></div>
@@ -747,13 +751,39 @@ return `<div class="card"><h2>⚖️ Poids de corps</h2>${rows.length ? bwSummar
 const CI = [['sleep', 'Sommeil', '1 = très mauvais · 10 = excellent'], ['stress', 'Stress', '1 = très stressé · 10 = très serein'], ['nutrition', 'Nutrition', '1 = pas du tout respectée · 10 = parfaite'], ['energy', 'Énergie', '1 = épuisé · 10 = au top']];
 function viewCheckinForm(wk) {
 const c = S.ci.find((x) => x.week_start === wk) || {};
-return `<form class="card" data-form="checkin" novalidate><div class="row between"><h2>🗒️ Check-in de la semaine</h2>${c.week_start ? '<span class="tag done">Envoyé</span>' : '<span class="tag todo">À faire</span>'}</div>
+return `<form class="card" data-form="checkin" data-wk="${wk}" novalidate><div class="row between"><h2>${wk === curWeek() ? 'Ma semaine' : 'Semaine dernière'}</h2>${c.week_start ? '<span class="tag done">Validé ✓</span>' : '<span class="tag todo">À valider</span>'}</div>
 <span class="t-13 c-muted">Note ta semaine de 1 à 10. Ça aide Lucas à ajuster ton programme.</span>
 ${CI.map(([k, l, h]) => `<div class="ci-row"><span class="col"><span class="t-14 t-strong">${l}</span><span class="t-12 c-muted">${h}</span></span><div class="ci-grid">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<label class="ci-n"><input type="radio" name="${k}" value="${n}" ${Number(c[k]) === n ? 'checked' : ''}><span style="--h:${Math.round((n - 1) * 13)}">${n}</span></label>`).join('')}</div></div>`).join('')}
 <label class="field">Un commentaire sur ta semaine ?<textarea class="textarea" rows="2" name="comment" placeholder="Fatigue, travail, alimentation, motivation…">${esc(c.comment || '')}</textarea></label>
 <div class="err" id="ci-err" role="alert"></div>
-<button class="btn primary" type="submit">${c.week_start ? 'Mettre à jour mon check-in' : 'Envoyer mon check-in'}</button>
+<button class="btn primary" type="submit">${c.week_start ? 'Modifier mon check-in' : 'Valider mon check-in'}</button>
 </form>`;
+}
+function prevWeekIso() { const d = new Date(curWeek() + 'T12:00:00'); d.setDate(d.getDate() - 7); return isoDay(d); }
+function ciTarget() {
+const dow = (new Date().getDay() + 6) % 7; // 0 = lundi
+if (dow <= 1 && S.ci && !S.ci.some((x) => x.week_start === prevWeekIso())) return prevWeekIso();
+return curWeek();
+}
+function ciDue() {
+if (!S.ci) return false; const dow = (new Date().getDay() + 6) % 7; const wk = ciTarget();
+return !S.ci.some((x) => x.week_start === wk) && (wk !== curWeek() || dow >= 4);
+}
+function ciCard(onlyDue) {
+if (!S.ci) return ''; const due = ciDue(); if (onlyDue && !due) return '';
+const done = S.ci.some((x) => x.week_start === ciTarget());
+return `<button class="tap card row ${due ? 'ci-due' : ''}" data-act="go" data-to="checkin" style="flex-direction:row;min-height:56px">${svg(ICON.clip, 22, due ? '#FFD666' : '#B8A6FF')}<span class="col grow"><span class="t-14 t-strong">Check-in de la semaine</span><span class="t-13 c-muted">${done ? 'Validé ✓' : (due ? (ciTarget() !== curWeek() ? 'En retard : valide celui de la semaine dernière' : 'C’est la fin de semaine, à valider') : 'À valider en fin de semaine')}</span></span><span class="c-lilac">→</span></button>`;
+}
+function viewCheckin() {
+if (!S.ci) return '<div class="screen"><p class="empty">Chargement…</p></div>';
+const wk = ciTarget(); const dow = (new Date().getDay() + 6) % 7;
+const c = S.ci.find((x) => x.week_start === wk); const hist = S.ci.filter((x) => x.week_start !== wk).slice(0, 6);
+return `<div class="screen">
+<div class="head"><span class="kicker">Check-in</span><h1 class="lg">Check-in de la semaine</h1><span class="sub">${weekLabel(wk)}</span></div>
+${!c ? `<div class="card flat ${ciDue() ? 'ci-due' : ''}"><span class="t-14" style="line-height:1.5">${wk !== curWeek() ? '⏰ Tu n’as pas validé le check-in de la semaine dernière. Fais-le maintenant, ça prend 30 secondes.' : (dow >= 4 ? '🗓️ C’est la fin de semaine : prends 30 secondes pour faire le point et valider ton check-in.' : '🗓️ À valider en fin de semaine (à partir de vendredi). Tu peux déjà le remplir si tu veux.')}</span></div>` : ''}
+${viewCheckinForm(wk)}
+${hist.length ? `<div class="card"><h2>Mes check-ins précédents</h2>${hist.map((r) => `<div class="ci-hist"><span class="t-13 t-strong">${dayShort(r.week_start)}</span><span class="ci-pills">${CI.map(([k, l]) => `<span class="ci-pill" style="--h:${Math.round(((r[k] || 1) - 1) * 13)}">${l} ${r[k] || '—'}</span>`).join('')}</span>${r.comment ? `<span class="t-12 c-muted">${esc(r.comment)}</span>` : ''}</div>`).join('')}</div>` : ''}
+</div>`;
 }
 function viewCoachCheckins(id, nick) {
 const rows = coachX('checkins', id, 'week_start'); if (!rows) return '';
@@ -895,7 +925,7 @@ return `<div class="screen">
 <button class="link-btn" data-act="go" data-to="accueil" style="align-self:flex-start;text-decoration:none;padding:0">← Accueil</button>
 <div class="head"><span class="kicker">Bilan photo</span><h1 class="lg">${editable ? 'Tes photos de la semaine' : 'Bilan précédent'}</h1><span class="sub">${weekLabel(sel)} · ${rows.length}/6 photos</span></div>
 ${editable ? `<div class="card flat"><span class="t-14" style="line-height:1.5">Une photo à froid et une en pose pour chaque côté. Pour les poses, choisis celle que tu veux et note-la si tu le souhaites. Même endroit et même lumière chaque semaine pour bien voir l’évolution.</span><span class="t-12 c-muted">Tes photos ne sont visibles que par toi et Lucas.</span></div>` : ''}
-${editable && S.ci ? viewCheckinForm(wk) : ''}
+${editable ? ciCard() : ''}
 ${photoWeekPicker(weeks, sel)}
 ${photoGrid(rows, editable)}
 ${editable && rows.length === 6 ? '<span class="t-14 c-green t-strong" style="text-align:center">Bilan photo complet ✓ Lucas le reçoit automatiquement.</span>' : ''}
@@ -2652,10 +2682,10 @@ const row = { student_id: S.me.id, day: isoDay(new Date()), weight: Math.round(w
 try { await q(sb.from('bodyweights').upsert(row, { onConflict: 'student_id,day' })); S.bw = S.bw.filter((x) => x.day !== row.day).concat([row]); toast('Pesée enregistrée ✓'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'checkin') {
 const err = document.getElementById('ci-err'); err.textContent = '';
-const row = { student_id: S.me.id, week_start: curWeek(), updated_at: new Date().toISOString() };
+const row = { student_id: S.me.id, week_start: f.dataset.wk || curWeek(), updated_at: new Date().toISOString() };
 for (const [k, l] of CI) { const el = f.querySelector(`input[name="${k}"]:checked`); if (!el) { err.textContent = `Choisis une note pour « ${l} ».`; return; } row[k] = Number(el.value); }
 row.comment = val('comment').trim() || null; const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
-try { await q(sb.from('checkins').upsert(row, { onConflict: 'student_id,week_start' })); S.ci = [row].concat(S.ci.filter((x) => x.week_start !== row.week_start)); toast('Check-in envoyé à Lucas ✓'); render(); } catch (e) { btn.disabled = false; }
+try { await q(sb.from('checkins').upsert(row, { onConflict: 'student_id,week_start' })); S.ci = [row].concat(S.ci.filter((x) => x.week_start !== row.week_start)); toast('Check-in validé, Lucas le reçoit ✓'); render(); window.scrollTo(0, 0); } catch (e) { btn.disabled = false; }
 } else if (kind === 'meas') {
 const err = document.getElementById('ms-err'); err.textContent = '';
 const row = { student_id: S.me.id, month: curMonth(), updated_at: new Date().toISOString() }; let n = 0;
