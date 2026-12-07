@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 22 h 00';
+const APP_VERSION = '7 décembre · 21 h 05';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -773,8 +773,7 @@ if (!(load > 0)) return '<span class="t-13 c-muted">Indique une charge pour voir
 const pl = (t) => { const p = platesFor(t, bar); if (!p) return '<span class="c-muted">barre seule</span>'; return p.out.length ? p.out.map((x) => `<span class="plate p${String(x).replace('.', '_')}">${fmt(x)}</span>`).join('') + (p.rest ? `<span class="t-12 c-muted"> (+${fmt(p.rest)} kg à ajuster)</span>` : '') : '<span class="c-muted">barre seule</span>'; };
 const warm = [];
 if (load >= 40) {
-if (bar > 0) warm.push([bar, 10]);
-[[0.4, 8], [0.6, 5], [0.75, 3], [0.85, 2], [0.92, 1]].forEach(([k, reps]) => { const t = Math.max(bar, r25(load * k)); if ((k <= 0.75 || load >= 80) && (k < 0.92 || load >= 120) && !warm.some((w) => w[0] === t) && t < load) warm.push([t, reps]); });
+[[0.42, 8], [0.7, 3], [0.9, 1]].forEach(([k, reps]) => { const t = Math.max(bar, r25(load * k)); if ((k < 0.9 || load >= 80) && !warm.some((w) => w[0] === t) && t < load) warm.push([t, reps]); });
 }
 return `<div class="calc-main"><span class="t-13 c-muted">Par côté pour <strong class="c-lilac">${fmt(load)} kg</strong>${bar ? ` (barre ${bar} kg)` : ''} :</span><div class="plates">${bar ? pl(load) : '<span class="t-13 c-muted">Sans barre : charge totale à répartir.</span>'}</div></div>
 ${warm.length ? `<div class="calc-warm"><span class="t-13 t-strong">Échauffement proposé</span>${warm.map(([t, reps]) => `<div class="row between warm-row"><span class="t-14"><strong>${fmt(t)} kg</strong> × ${reps}</span><span class="plates sm">${bar ? pl(t) : ''}</span></div>`).join('')}<span class="t-12 c-muted">Repos court (1 min) entre les séries d’échauffement. Ne les note pas dans l’appli.</span></div>` : ''}`;
