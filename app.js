@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 22 h 05';
+const APP_VERSION = '7 décembre · 22 h 10';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -739,7 +739,7 @@ function bwHome() {
 if (!S.bw) return '';
 const today = isoDay(new Date()); const cur = S.bw.find((x) => x.day === today);
 const wk = bwWeekAvg(S.bw, curWeek()); const pw = bwWeekAvg(S.bw, prevWeekIso());
-const avgTxt = wk ? `Moyenne de la semaine : <strong>${fmt(wk.avg, 1)} kg</strong> (${wk.n} pesée${wk.n > 1 ? 's' : ''})${pw ? ` · <span class="c-lilac">${wk.avg - pw.avg > 0 ? '+' : ''}${fmt(wk.avg - pw.avg, 1)} kg</span> vs sem. dernière` : ''}` : 'Pas encore de pesée cette semaine. Pas obligatoire : la moyenne se fait sur les jours où tu te pèses.';
+const avgTxt = wk ? `Moyenne de la semaine : <strong>${fmt(wk.avg, 1)} kg</strong> (${wk.n} pesée${wk.n > 1 ? 's' : ''})${pw ? ` · <span class="c-lilac">${wk.avg - pw.avg > 0 ? '+' : ''}${fmt(wk.avg - pw.avg, 1)} kg</span> vs sem. dernière` : ''}` : 'Pas encore de pesée cette semaine. Pas obligatoire (mais fais-le 😉) : la moyenne se fait sur les jours où tu te pèses.';
 return `<form class="card bw-home" data-form="bw" novalidate>
 <div class="row between"><span class="t-14 t-strong">⚖️ Poids à jeun ce matin <span class="t-12 c-muted" style="font-weight:500">· facultatif</span></span>${cur ? `<span class="tag done">${fmt(num(cur.weight))} kg ✓</span>` : ''}</div>
 ${cur ? '' : `<div class="row" style="gap:8px;align-items:flex-end"><input class="input grow" name="weight" inputmode="decimal" placeholder="ex. 78,4" aria-label="Poids à jeun en kg"><button class="btn primary small" type="submit" style="height:46px">Enregistrer</button></div><div class="err" id="bw-err" role="alert"></div>`}
