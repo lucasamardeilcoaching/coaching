@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 21 h 20';
+const APP_VERSION = '7 décembre · 21 h 40';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -485,6 +485,7 @@ ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-mute
 ${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
 ${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
+${bwHome()}
 ${ciCard(true)}
 ${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
@@ -501,6 +502,7 @@ const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.lengt
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${bwHome()}
 ${ciCard(true)}
 ${photoCard()}
 <div class="card"><h2>Poids à jeun &amp; pas</h2>
@@ -727,6 +729,22 @@ ${r.map((x) => `<circle cx="${X(x).toFixed(1)}" cy="${Y(num(x.weight)).toFixed(1
 function bwSummary(rows) {
 const st = bwStats(rows); if (!st) return '';
 return `<div class="sd-stats"><div><span>Dernière pesée</span><strong>${fmt(num(st.last.weight))} kg</strong><small class="c-muted">${dayShort(st.last.day)}</small></div><div><span>Moyenne 7 j</span><strong>${fmt(st.a7, 1)} kg</strong>${st.d7 != null ? `<small class="c-lilac">${st.d7 > 0 ? '+' : ''}${fmt(st.d7, 1)} kg / sem.</small>` : ''}</div><div><span>Depuis le début</span><strong>${(num(st.last.weight) - num(st.first.weight)) > 0 ? '+' : ''}${fmt(num(st.last.weight) - num(st.first.weight), 1)} kg</strong><small class="c-muted">${dayShort(st.first.day)}</small></div></div>`;
+}
+function bwWeekAvg(rows, monIso) {
+const end = new Date(monIso + 'T12:00:00'); end.setDate(end.getDate() + 6); const endIso = isoDay(end);
+const xs = (rows || []).filter((x) => x.day >= monIso && x.day <= endIso).map((x) => num(x.weight)).filter((v) => v > 0);
+return xs.length ? { avg: xs.reduce((a, b) => a + b, 0) / xs.length, n: xs.length } : null;
+}
+function bwHome() {
+if (!S.bw) return '';
+const today = isoDay(new Date()); const cur = S.bw.find((x) => x.day === today);
+const wk = bwWeekAvg(S.bw, curWeek()); const pw = bwWeekAvg(S.bw, prevWeekIso());
+const avgTxt = wk ? `Moyenne de la semaine : <strong>${fmt(wk.avg, 1)} kg</strong> (${wk.n} pesée${wk.n > 1 ? 's' : ''})${pw ? ` · <span class="c-lilac">${wk.avg - pw.avg > 0 ? '+' : ''}${fmt(wk.avg - pw.avg, 1)} kg</span> vs sem. dernière` : ''}` : 'Aucune pesée cette semaine pour l’instant.';
+return `<form class="card bw-home ${cur ? '' : 'ci-due'}" data-form="bw" novalidate>
+<div class="row between"><span class="t-14 t-strong">⚖️ Poids à jeun ce matin</span>${cur ? `<span class="tag done">${fmt(num(cur.weight))} kg ✓</span>` : ''}</div>
+${cur ? '' : `<div class="row" style="gap:8px;align-items:flex-end"><input class="input grow" name="weight" inputmode="decimal" placeholder="ex. 78,4" aria-label="Poids à jeun en kg"><button class="btn primary small" type="submit" style="height:46px">Enregistrer</button></div><div class="err" id="bw-err" role="alert"></div>`}
+<span class="t-13 c-muted">${avgTxt}</span>
+</form>`;
 }
 function viewMyWeight() {
 const today = isoDay(new Date()); const cur = S.bw.find((x) => x.day === today);
@@ -1757,8 +1775,12 @@ dss.length ? q(sb.from('remarks').select('*').in('done_session_id', dss.map((d) 
 ]);
 const cur = pss.filter((x) => x.program_id === prog.id);
 const lines = S.role === 'coach' && cur.length ? await q(sb.from('planned_lines').select('*').in('session_id', cur.map((x) => x.id)), true).catch(() => []) : [];
+const curIds = new Set(cur.map((x) => x.id)); const days = dss.filter((d) => curIds.has(d.planned_session_id) && d.performed_at).map((d) => isoDay(new Date(d.performed_at))).sort();
+let wkStart = null, bw = [];
+if (days.length) { const d0 = new Date(days[0] + 'T12:00:00'); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7)); wkStart = isoDay(d0); const from = new Date(d0); from.setDate(from.getDate() - 7); const to = new Date(d0); to.setDate(to.getDate() + 6);
+bw = (await q(sb.from('bodyweights').select('day,weight').eq('student_id', stuId).gte('day', isoDay(from)).lte('day', isoDay(to)), true).catch(() => [])) || []; }
 if (!S.wr || S.wr.key !== progId) return;
-S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [], lines: lines || [] };
+S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [], lines: lines || [], wkStart, bw };
 } catch (e) { S.wr = null; toast('Impossible de charger le récap.', true); }
 render();
 }
@@ -1771,6 +1793,11 @@ const ton = ok.reduce((a, x) => a + num(x.load_kg) * x.reps, 0);
 const best = {}; ok.forEach((x) => { const k = norm(x.exercise || ''); const v = e1rm(num(x.load_kg), x.reps); if (!best[k] || v > best[k].v || (v === best[k].v && num(x.load_kg) > best[k].load)) best[k] = { v, load: num(x.load_kg), reps: x.reps, name: (x.exercise || '').trim() }; });
 const avg = (f) => { const v = ds.map((d) => d[f]).filter((y) => y); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 return { ps, ds, sets, ton, best, dur: ds.reduce((a, d) => a + (d.duration_s || 0), 0), form: avg('readiness'), diff: avg('difficulty') };
+}
+function wrBw(D) {
+if (!D.wkStart) return null; const w = bwWeekAvg(D.bw, D.wkStart); if (!w) return null;
+const p = new Date(D.wkStart + 'T12:00:00'); p.setDate(p.getDate() - 7); const pw = bwWeekAvg(D.bw, isoDay(p));
+return { avg: w.avg, n: w.n, d: pw ? Math.round((w.avg - pw.avg) * 10) / 10 : null };
 }
 function viewWeekRecap() {
 const D = S.wr.data; const isCoach = S.role === 'coach';
@@ -1810,6 +1837,7 @@ ${stat('Séries', W.sets.length, P ? delta(W.sets.length - P.sets.length) : '')}
 ${stat('Durée', W.dur ? `${Math.floor(W.dur / 3600) ? Math.floor(W.dur / 3600) + ' h ' : ''}${pad2(Math.round((W.dur % 3600) / 60))} min` : '—')}
 ${W.form != null ? stat('Forme moy.', fmt(W.form, 1) + '/10', P && P.form != null ? delta(Math.round((W.form - P.form) * 10) / 10) : '') : ''}
 ${W.diff != null ? stat('Difficulté moy.', fmt(W.diff, 1) + '/10', P && P.diff != null ? delta(Math.round((W.diff - P.diff) * 10) / 10) : '') : ''}
+${(() => { const b = wrBw(D); return b ? stat('Poids moy.', fmt(b.avg, 1) + ' kg', b.d ? `<em>${b.d > 0 ? '+' : ''}${fmt(b.d, 1)} kg</em>` : `<span class="c-muted">${b.n} pesée${b.n > 1 ? 's' : ''}</span>`) : ''; })()}
 </div>
 ${ups.length ? `<div class="sd-line"><span class="t-14 t-strong">📈 Progressions (${ups.length})</span>${ups.slice(0, 8).map((x) => row(x, 'up')).join('')}<span class="t-12 c-muted">Écart de 1RM estimé sur la meilleure série, par rapport à ${esc(D.prev.week_label)}.</span></div>` : (P ? '<div class="sd-line"><span class="t-14 t-strong">📈 Progressions</span><span class="t-13 c-muted">Pas de hausse sur la meilleure série cette semaine.</span></div>' : '')}
 ${downs.length ? `<div class="sd-line"><span class="t-14 t-strong">📉 En baisse (${downs.length})</span>${downs.slice(0, 6).map((x) => row(x, 'down')).join('')}</div>` : ''}
@@ -1844,7 +1872,7 @@ return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Récap
 #pg{width:194mm}
 header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #7A68C8;padding-bottom:4px;margin-bottom:6px}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:7pt}
 h1{margin:1px 0 0;font-size:15pt}h2{font-size:10pt;margin:7px 0 3px;color:#3A1C7A}h3{font-size:10pt;margin:0}
-.muted{color:#6b6585}.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}.stats div{border:1px solid #ddd6f5;border-radius:6px;padding:3px 6px}.stats span{display:block;font-size:7pt;color:#6b6585}.stats b{font-size:10pt}
+.muted{color:#6b6585}.stats{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}.stats div{border:1px solid #ddd6f5;border-radius:6px;padding:3px 6px}.stats span{display:block;font-size:7pt;color:#6b6585}.stats b{font-size:10pt}
 table{width:100%;border-collapse:collapse;font-size:8pt}th{text-align:left;background:#efeafd;padding:2px 4px;font-size:7.5pt}td{padding:2px 4px;border-bottom:1px solid #eee;vertical-align:top}
 .evo{columns:2;column-gap:10px}.evo div{break-inside:avoid;display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid #eee;padding:1.5px 0;font-size:8pt}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ses{border:1px solid #ddd6f5;border-radius:6px;padding:5px 6px;break-inside:avoid}.meta{margin:0 0 3px;font-size:7.5pt}
@@ -1852,7 +1880,7 @@ table{width:100%;border-collapse:collapse;font-size:8pt}th{text-align:left;backg
 .up{color:#1b7f4b;font-weight:700}.down{color:#b3261e;font-weight:700}.pain{color:#b3261e}.note{margin:2px 0 0;font-size:7.5pt}
 </style></head><body><div id="pg">
 <header><div><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1></div><span class="muted">Récap de la semaine${P ? ' · vs ' + e(D.prev.week_label) : ''} · ${e(new Date().toLocaleDateString('fr-FR'))}</span></header>
-<div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` <span class="${W.ton >= P.ton ? 'up' : 'down'}">${sd((W.ton - P.ton) / P.ton * 100)} %</span>` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée', Math.round(W.dur / 60) + ' min')}${st('Forme moy.', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moy.', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}</div>
+<div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` <span class="${W.ton >= P.ton ? 'up' : 'down'}">${sd((W.ton - P.ton) / P.ton * 100)} %</span>` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée', Math.round(W.dur / 60) + ' min')}${st('Forme moy.', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moy.', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}${(() => { const b = wrBw(D); return b ? st('Poids moy.', fmt(b.avg, 1) + ' kg' + (b.d ? ` <span class="muted">(${sd(b.d)})</span>` : '')) : ''; })()}</div>
 ${ex.length ? `<h2>Évolution par exercice (meilleure série, 1RM estimé)</h2><div class="evo">${ex.sort((a, b) => (b.b.v - b.pb.v) - (a.b.v - a.pb.v)).map((x) => { const d = x.b.v - x.pb.v; return `<div><span><b>${e(x.b.name)}</b> <span class="muted">${fmt(x.pb.load)}×${x.pb.reps} → </span>${fmt(x.b.load)}×${x.b.reps}</span><span class="${d > 0.4 ? 'up' : (d < -0.4 ? 'down' : 'muted')}">${Math.abs(d) <= 0.4 ? '=' : sd(d) + ' kg'}</span></div>`; }).join('')}</div>` : ''}
 <h2>Séances</h2><div class="grid">${sessions}</div>
 </div></body></html>`;
