@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 22 h 10';
+const APP_VERSION = '7 décembre · 22 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1154,6 +1154,7 @@ ${head}
 <label class="field" style="flex:0 0 130px">Durée du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="cycle_len">${[4, 8, 12].map((n) => `<option value="${n}" ${cycLen(p) === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></label>
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
+<button class="btn dark small" data-act="wr-open" data-stu="${stu.id}" data-prog="${p.id}">📊 Récap de la semaine</button>
 ${p.archived ? '' : (pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`)}
 <button class="link-btn c-red" data-act="ed-del-week">🗑 Supprimer cette semaine</button>
 ${p.archived ? '' : `<button class="link-btn" data-act="ed-hide-week">🙈 Masquer cette semaine</button>`}
