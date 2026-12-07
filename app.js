@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 21 h 40';
+const APP_VERSION = '7 décembre · 21 h 55';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1049,6 +1049,7 @@ ${viewCoachMeas(stu.id, stu.nickname)}
 ${d.prog ? `<form class="card" data-form="coachmsg"><h2>Le mot de la semaine</h2><textarea class="textarea" rows="4" name="msg" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(d.prog.coach_message || '')}</textarea><button class="btn primary small" type="submit" style="align-self:flex-start">Enregistrer</button></form>` : ''}
 ${(() => { const weeks = photoWeeks(d.photos); const sel = C.photoWeek && weeks.includes(C.photoWeek) ? C.photoWeek : weeks[0]; const rows = d.photos.filter((r) => r.week_start === sel); return `<div class="card"><div class="row between"><h2>Bilans photo</h2>${sel ? `<span class="t-12 c-muted">${rows.length}/6 photos</span>` : ''}</div>${sel ? `<span class="t-13 c-muted">${weekLabel(sel)}${sel === curWeek() ? ' (cette semaine)' : ''}</span>${photoWeekPicker(weeks, sel)}${photoGrid(rows, false)}` : `<p class="empty">${esc(stu.nickname)} n’a pas encore envoyé de bilan photo.</p>`}</div>`; })()}
 <div class="card" style="gap:0"><div class="row between" style="margin-bottom:6px;gap:8px"><h2>Séances de la semaine</h2>${d.prog && d.summary.some((s) => s.lines_done) ? `<button class="btn dark small" data-act="wr-open" data-stu="${C.stu}" data-prog="${d.prog.id}">Récap de la semaine</button>` : ''}</div>${d.summary.length ? d.summary.map((s, i) => `<button class="list-row tap sd-row" data-act="sd-open" data-ps="${s.planned_session_id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${esc(s.session_name)}${s.has_pain ? ' <span class="c-red t-12">· douleur signalée</span>' : ''}</span><span class="t-12 c-muted">${s.lines_done}/${s.lines_total} lignes · ${fmt(Math.round(s.tonnage_kg || 0), 0)} kg${s.readiness ? ` · <span class="c-lilac">forme ${s.readiness}/10</span>` : ''}${s.difficulty ? ` · <span class="c-lilac">difficulté ${s.difficulty}/10</span>` : ''}</span></span><span class="tag ${s.lines_done >= s.lines_total && s.lines_total ? 'done' : (s.lines_done ? 'run' : 'todo')}">${s.lines_done >= s.lines_total && s.lines_total ? 'Fait' : (s.lines_done ? 'En cours' : 'À faire')}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Pas de séance cette semaine.</p>'}</div>
+${d.weeks && d.weeks.length ? `<div class="card"><div class="row between" style="gap:8px"><h2>📊 Récaps des semaines</h2><span class="t-12 c-muted">Clique sur une semaine pour ouvrir son récap</span></div><div class="wk-recaps">${d.weeks.map((w) => `<button class="wk-rc ${d.prog && w.id === d.prog.id ? 'cur' : ''}" data-act="wr-open" data-stu="${C.stu}" data-prog="${w.id}"><strong>${esc(w.week_label)}</strong>${w.block_week ? `<small>Sem. ${w.block_week}/${w.cycle_len || 4}</small>` : ''}${w.status !== 'published' ? '<small class="c-muted">brouillon</small>' : ''}</button>`).join('')}</div></div>` : ''}
 ${viewOneRmCoach(d, stu)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Meilleures charges</h2>${d.records.length ? d.records.map((r, i) => `<div class="list-row" style="justify-content:space-between;${i ? '' : 'border-top:none'}"><span class="t-14">${esc(r.exercise)}</span><span class="t-14 t-strong">${fmt(r.best_load)} kg × ${r.best_reps}</span></div>`).join('') : '<p class="empty">Pas encore de records.</p>'}</div>`}
 </div>`;
@@ -2356,19 +2357,20 @@ const C = S.coach; const id = C.stu; if (!id) return;
 C.detail = null; render();
 const prog = (await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,publish_at').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(1)))[0] || null;
 const since = new Date(Date.now() - 7 * 864e5);
-const [summary, records, logs, photos, orm, allRec] = await Promise.all([
+const [summary, records, logs, photos, orm, allRec, wks] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps').eq('student_id', id).order('best_load', { ascending: false }).limit(6), true).catch(() => []),
 q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => []),
 q(sb.from('photo_checks').select('*').eq('student_id', id).order('week_start', { ascending: false }).limit(150), true).catch(() => []),
 q(sb.from('one_rm').select('*').eq('student_id', id).order('tested_on', { ascending: false }), true).catch(() => []),
-q(sb.from('v_records').select('exercise').eq('student_id', id), true).catch(() => [])
+q(sb.from('v_records').select('exercise').eq('student_id', id), true).catch(() => []),
+q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(24), true).catch(() => [])
 ]);
 await signPhotos((photos || []).filter((r) => r.week_start === (photos[0] || {}).week_start));
 const ws = (logs || []).map((l) => num(l.fasting_weight)).filter((v) => v != null);
 if (C.stu !== id) return;
 C.photoWeek = null;
-C.detail = { prog, summary: summary || [], records: records || [], photos: photos || [], oneRm: orm || [], exNames: [...new Set((allRec || []).map((r) => r.exercise).concat((orm || []).map((r) => r.exercise)))].sort((a, b) => a.localeCompare(b, 'fr')), avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
+C.detail = { weeks: wks || [], prog, summary: summary || [], records: records || [], photos: photos || [], oneRm: orm || [], exNames: [...new Set((allRec || []).map((r) => r.exercise).concat((orm || []).map((r) => r.exercise)))].sort((a, b) => a.localeCompare(b, 'fr')), avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
 render();
 }
 async function markRead() {
