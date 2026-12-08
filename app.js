@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '7 décembre · 22 h 15';
+const APP_VERSION = '8 décembre · 18 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -141,9 +141,11 @@ async function loadStudent() {
 const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
+await oqFlush(true).catch(() => null);
 sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) || {}; render(); }).catch(() => { S.myAth = null; });
 sb.from('bodyweights').select('day,weight').eq('student_id', S.me.id).order('day').then(({ data }) => { S.bw = data || []; render(); }).catch(() => { S.bw = []; });
 sb.from('checkins').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(20).then(({ data }) => { S.ci = data || []; render(); }).catch(() => { S.ci = []; });
+loadMotiv();
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
@@ -468,7 +470,7 @@ case 'photos': body = viewPhotos(); break;
 case 'checkin': body = viewCheckin(); break;
 default: body = viewAccueil();
 }
-return body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['checkin', 'Check-in', ICON.clip, ciDue() ? '!' : ''], ['messages', 'Messages', ICON.chat, unread || '']]);
+return oqBanner() + body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['checkin', 'Check-in', ICON.clip, ciDue() ? '!' : ''], ['messages', 'Messages', ICON.chat, unread || '']]);
 }
 function viewAccueil() {
 const name = (S.me.first_name || S.me.nickname || '').trim();
@@ -485,6 +487,7 @@ ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-mute
 ${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
 ${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
+${motivChip()}
 ${bwHome()}
 ${ciCard(true)}
 ${photoCard()}
@@ -502,6 +505,7 @@ const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.lengt
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${motivChip()}
 ${bwHome()}
 ${ciCard(true)}
 ${photoCard()}
@@ -700,6 +704,192 @@ toast('Image enregistrée');
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
 }
+/* ----- motivation : série, badges, récap du mois ----- */
+async function loadMotiv(after) {
+try {
+const progs = (await q(sb.from('programs').select('id,week_label,week_order').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(200), true)) || [];
+const ids = progs.map((p) => p.id);
+const pss = ids.length ? (await q(sb.from('planned_sessions').select('id,program_id').in('program_id', ids), true)) || [] : [];
+const psIds = pss.map((p) => p.id);
+const dss = psIds.length ? (await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg').in('planned_session_id', psIds), true)) || [] : [];
+S.motiv = { progs, pss, dss: dss.filter((d) => d.duration_s != null || num(d.tonnage_kg) > 0) };
+const got = badges().filter((b) => b.ok).map((b) => b.id); const seen = store.get('lac_badges_' + S.me.id, null);
+if (seen && after) { const nw = badges().filter((b) => b.ok && !seen.includes(b.id)); if (nw.length) setTimeout(() => toast(`🎖️ Nouveau badge : ${nw[0].e} ${nw[0].t} !`, false, 'pr', 5000), 4800); }
+store.set('lac_badges_' + S.me.id, got);
+render();
+} catch (e) { console.error(e); }
+}
+function streaks() {
+const M = S.motiv; if (!M) return { cur: 0, best: 0 };
+const doneSet = new Set(M.dss.map((d) => d.planned_session_id));
+const full = M.progs.map((p) => { const ps = M.pss.filter((x) => x.program_id === p.id); return ps.length > 0 && ps.every((x) => doneSet.has(x.id)); });
+let i = 0; if (full.length && !full[0]) i = 1; let cur = 0; while (i < full.length && full[i]) { cur++; i++; }
+let best = 0, run = 0; for (let j = full.length - 1; j >= 0; j--) { run = full[j] ? run + 1 : 0; best = Math.max(best, run); }
+return { cur, best, curFull: !!full[0] };
+}
+function prCount() {
+const by = {}; S.best.slice().sort((a, b) => a.week_order - b.week_order).forEach((b) => (by[norm(b.exercise)] = by[norm(b.exercise)] || []).push(num(b.best_load_kg) || 0));
+let n = 0; Object.values(by).forEach((arr) => { let m = arr[0]; for (let i = 1; i < arr.length; i++) if (arr[i] > m + 0.01) { n++; m = arr[i]; } });
+return n;
+}
+function badges() {
+const M = S.motiv; if (!M) return [];
+const n = M.dss.length; const st = streaks(); const ton = M.dss.reduce((a, d) => a + (num(d.tonnage_kg) || 0), 0) / 1000; const pr = prCount();
+const B = (id, e, t, v, goal, unit) => ({ id, e, t, ok: v >= goal, v: Math.min(v, goal), goal, unit: unit || '' });
+return [
+B('s1', '🎯', 'Première séance', n, 1), B('s10', '🔟', '10 séances', n, 10), B('s25', '💪', '25 séances', n, 25), B('s50', '🏅', '50 séances', n, 50), B('s100', '👑', '100 séances', n, 100),
+B('w4', '🔥', '4 semaines d’affilée', st.best, 4), B('w8', '🔥', '8 semaines d’affilée', st.best, 8), B('w12', '🌋', '12 semaines d’affilée', st.best, 12),
+B('pr1', '🏆', 'Premier record', pr, 1), B('pr10', '⚡', '10 records battus', pr, 10), B('pr25', '🚀', '25 records battus', pr, 25),
+B('t10', '🏋️', '10 tonnes soulevées', Math.floor(ton), 10, ' t'), B('t50', '🦍', '50 tonnes soulevées', Math.floor(ton), 50, ' t'), B('t100', '🐘', '100 tonnes soulevées', Math.floor(ton), 100, ' t'),
+B('ci4', '🗒️', '4 check-ins', (S.ci || []).length, 4), B('bw20', '⚖️', '20 pesées', (S.bw || []).length, 20), B('me3', '📏', '3 mois de mensurations', (S.meas || []).length, 3)
+];
+}
+const monthKey = (d) => d.slice(0, 7);
+function monthStats(m) {
+const M = S.motiv; const ds = M ? M.dss.filter((d) => d.performed_at && monthKey(isoDay(new Date(d.performed_at))) === m) : [];
+return { n: ds.length, ton: ds.reduce((a, d) => a + (num(d.tonnage_kg) || 0), 0), dur: ds.reduce((a, d) => a + (d.duration_s || 0), 0), pr: S.records.filter((r) => r.best_date && String(r.best_date).slice(0, 7) === m).length, ds };
+}
+const monthName = (m) => { const t = new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+function motivChip() {
+if (!S.motiv) return ''; const st = streaks(); if (st.cur < 1) return '';
+return `<button class="tap card row motiv-chip" data-act="go" data-to="progres" style="flex-direction:row"><span class="motiv-fire">🔥</span><span class="col grow"><span class="t-14 t-strong">${st.cur} semaine${st.cur > 1 ? 's' : ''} complète${st.cur > 1 ? 's' : ''} d’affilée</span><span class="t-13 c-muted">${st.curFull ? 'Semaine en cours terminée, bravo !' : 'Termine toutes tes séances de la semaine pour continuer la série.'}</span></span><span class="c-lilac">→</span></button>`;
+}
+function viewMotiv() {
+if (!S.motiv) return '';
+const st = streaks(); const bs = badges(); const ok = bs.filter((b) => b.ok).length;
+const m = isoDay(new Date()).slice(0, 7); const pd = new Date(); pd.setDate(1); pd.setMonth(pd.getMonth() - 1); const pm = isoDay(pd).slice(0, 7);
+const ms = monthStats(m);
+return `<div class="card motiv">
+<div class="row between" style="align-items:flex-start;gap:12px"><div class="col"><span class="kicker">Série en cours</span><span class="motiv-big">🔥 ${st.cur} <small>semaine${st.cur > 1 ? 's' : ''} complète${st.cur > 1 ? 's' : ''} d’affilée</small></span><span class="t-13 c-muted">Ton record : ${st.best} semaine${st.best > 1 ? 's' : ''} · une semaine compte quand toutes ses séances sont faites.</span></div></div>
+<div class="sd-stats"><div><span>Séances ce mois</span><strong>${ms.n}</strong></div><div><span>Tonnage ce mois</span><strong>${fmt(Math.round(ms.ton / 100) / 10, 1)} t</strong></div><div><span>Records ce mois</span><strong>${ms.pr}</strong></div></div>
+<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary small" data-act="month-share" data-m="${m}">📸 Partager mon récap de ${monthName(m).split(' ')[0].toLowerCase()}</button>${monthStats(pm).n ? `<button class="btn dark small" data-act="month-share" data-m="${pm}">Récap de ${monthName(pm).split(' ')[0].toLowerCase()}</button>` : ''}</div>
+<div class="row between"><h2 style="margin:0">🎖️ Badges</h2><span class="t-13 c-muted">${ok} / ${bs.length}</span></div>
+<div class="badges">${bs.map((b) => `<div class="badge ${b.ok ? 'on' : ''}" title="${esc(b.t)}"><span class="badge-e">${b.e}</span><span class="badge-t">${esc(b.t)}</span>${b.ok ? '' : `<span class="badge-p"><i style="width:${Math.round(b.v / b.goal * 100)}%"></i></span><span class="badge-v">${b.v}${b.unit} / ${b.goal}${b.unit}</span>`}</div>`).join('')}</div>
+</div>`;
+}
+async function recapBase() {
+const W = 1080, H = 1920, M = 72;
+const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
+x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
+const img = await loadRecapBg();
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
+const g = x.createLinearGradient(0, 0, 0, H);
+g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.32, 'rgba(18,14,36,0)'); g.addColorStop(0.47, 'rgba(18,14,36,.6)'); g.addColorStop(0.6, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,1)');
+x.fillStyle = g; x.fillRect(0, 0, W, H);
+const L = 96, lx = M, ly = 84;
+const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
+x.fillStyle = lg; x.beginPath(); x.roundRect(lx, ly, L, L, L * 27 / 120); x.fill();
+x.save(); x.translate(lx + L / 2, ly + L / 2); x.scale(L / 120 * 0.72, L / 120 * 0.72); x.translate(-60, -60);
+const R = (X, Y, w2, h2, rr, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w2, h2, rr); x.fill(); };
+R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40, 53, 4, 14, 2], [76, 53, 4, 14, 2], [83, 31, 11, 58, 5.5], [97, 43, 8, 34, 4]].forEach((a) => R(...a, '#F4F2FB'));
+x.restore(); x.textBaseline = 'alphabetic';
+const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
+x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
+x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; sp('14px'); x.fillText('COACHING', lx + L + 28, ly + 84); sp('0px');
+return { c, x, W, H, M, sp };
+}
+async function drawMonth(m) {
+const { c, x, W, H, M, sp } = await recapBase(); const ms = monthStats(m); const st = streaks();
+let y = H - 110;
+const got = badges().filter((b) => b.ok);
+if (got.length) { x.font = '56px sans-serif'; const show = got.slice(-8); show.forEach((b, i) => x.fillText(b.e, M + i * 84, y)); x.fillStyle = '#A9A3C4'; x.font = '600 28px Inter, sans-serif'; x.fillText(got.length + ' badge' + (got.length > 1 ? 's' : '') + ' débloqué' + (got.length > 1 ? 's' : ''), M, y - 82); y -= 150; }
+const wk = {}; ms.ds.forEach((d) => { const t = new Date(d.performed_at); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); const k = isoDay(t); wk[k] = (wk[k] || 0) + (num(d.tonnage_kg) || 0); });
+const ks = Object.keys(wk).sort();
+if (ks.length) {
+const max = Math.max(1, ...ks.map((k) => wk[k])); const rowH = 66; const boxH = 84 + ks.length * rowH + 16; const top = y - boxH;
+x.fillStyle = 'rgba(29,24,56,.82)'; x.beginPath(); x.roundRect(M, top, W - 2 * M, boxH, 30); x.fill();
+x.fillStyle = '#A9A3C4'; x.font = '600 28px Inter, sans-serif'; x.fillText('Tonnage par semaine', M + 36, top + 56);
+const nameW = 230, valW = 190, barX = M + 36 + nameW + 16, barW = W - 2 * M - 72 - nameW - 16 - valW - 16;
+ks.forEach((k, i) => {
+const ry = top + 84 + i * rowH;
+x.fillStyle = '#D9D3F2'; x.font = '500 30px Inter, sans-serif'; x.fillText('Sem. du ' + dayShort(k), M + 36, ry + 40);
+x.fillStyle = 'rgba(184,166,255,.16)'; x.beginPath(); x.roundRect(barX, ry + 14, barW, 32, 16); x.fill();
+const bw = Math.max(32, barW * wk[k] / max); const bg = x.createLinearGradient(barX, 0, barX + bw, 0); bg.addColorStop(0, '#7A68C8'); bg.addColorStop(1, '#B8A6FF');
+x.fillStyle = bg; x.beginPath(); x.roundRect(barX, ry + 14, bw, 32, 16); x.fill();
+x.fillStyle = '#F4F2FB'; x.font = '700 32px "Space Grotesk", Inter, sans-serif'; const t = fmt(Math.round(wk[k]), 0) + ' kg'; x.fillText(t, W - M - 36 - x.measureText(t).width, ry + 41);
+});
+y = top - 24;
+}
+const stats = [['Séances', String(ms.n)], ['Tonnage', fmt(Math.round(ms.ton / 100) / 10, 1) + ' t'], ['Temps', Math.floor(ms.dur / 3600) + ' h ' + pad2(Math.round(ms.dur % 3600 / 60))], ['Records', String(ms.pr)]];
+const gap = 20, cw = (W - 2 * M - gap) / 2, ch = 130;
+for (let r = 1; r >= 0; r--) { const by = y - ch; stats.slice(r * 2, r * 2 + 2).forEach((s, i) => { const bx = M + i * (cw + gap); const hi = r === 0 && i === 1; x.fillStyle = hi ? '#B8A6FF' : 'rgba(29,24,56,.88)'; x.beginPath(); x.roundRect(bx, by, cw, ch, 28); x.fill(); x.fillStyle = hi ? '#120E24' : '#A9A3C4'; x.font = '600 26px Inter, sans-serif'; x.fillText(s[0], bx + 28, by + 46); x.fillStyle = hi ? '#120E24' : '#F4F2FB'; x.font = '700 52px "Space Grotesk", Inter, sans-serif'; x.fillText(s[1], bx + 28, by + 106); }); y = by - gap; }
+y -= 20;
+if (st.best) { const t = '🔥 ' + st.cur + ' semaine' + (st.cur > 1 ? 's' : '') + ' complète' + (st.cur > 1 ? 's' : '') + ' d’affilée'; x.font = '700 34px Inter, sans-serif'; const tw = Math.min(W - 2 * M, x.measureText(t).width + 56); x.fillStyle = 'rgba(255,214,102,.18)'; x.beginPath(); x.roundRect(M, y - 58, tw, 58, 29); x.fill(); x.fillStyle = '#FFD666'; x.fillText(t, M + 28, y - 17); y -= 90; }
+x.fillStyle = '#F4F2FB'; x.font = '700 92px "Space Grotesk", Inter, sans-serif'; x.fillText(monthName(m), M, y);
+x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; sp('3px'); x.fillText('MON MOIS D’ENTRAÎNEMENT', M, y - 110); sp('0px');
+return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+async function shareMonth(el, m) {
+el.disabled = true;
+try {
+const blob = await drawMonth(m); const name = 'recap-' + m + '.png'; const file = new File([blob], name, { type: 'image/png' });
+if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Mon mois : ' + monthName(m) }); } catch (e) { /* partage annulé */ } }
+else { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Image enregistrée'); }
+} catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
+el.disabled = false;
+}
+/* ----- hors connexion : file d'attente locale ----- */
+let OQ = store.get('lac_oq', []) || [];
+const isNet = (err) => !navigator.onLine || /fetch|network|load failed|timeout|offline|abort/i.test(String((err && (err.message || err.details)) || err || ''));
+const tmpId = () => 'tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isTmp = (id) => typeof id === 'string' && id.startsWith('tmp-');
+function oqSave() { store.set('lac_oq', OQ); }
+async function tryDb(p) { try { const { data, error } = await p; return error ? { error } : { data }; } catch (e) { return { error: e }; } }
+async function dbDelSet(id) {
+if (isTmp(id)) { OQ = OQ.filter((o) => !(o.k === 'set' && o.tmp === id)); oqSave(); return; }
+const r = navigator.onLine ? await tryDb(sb.from('done_sets').delete().eq('id', id)) : { error: 'offline' };
+if (r.error) { if (!isNet(r.error)) { toast('Problème de connexion, réessaie.', true); throw r.error; } OQ.push({ k: 'del', id }); oqSave(); }
+}
+async function dbUpdate(t, id, patch) {
+if (isTmp(id)) {
+const o = OQ.find((x) => (t === 'done_sets' ? x.k === 'set' : x.k === 'start') && x.tmp === id);
+if (o) { if (t === 'done_sets') Object.assign(o.row, patch); else o.patch = { ...(o.patch || {}), ...patch }; oqSave(); }
+return true;
+}
+const r = navigator.onLine ? await tryDb(sb.from(t).update(patch).eq('id', id)) : { error: 'offline' };
+if (r.error) { if (!isNet(r.error)) { toast('Problème de connexion, réessaie.', true); throw r.error; } OQ.push({ k: 'upd', t, id, patch }); oqSave(); return true; }
+return false;
+}
+function oqRemap(tmp, real) {
+OQ.forEach((o) => { if (o.row && o.row.done_session_id === tmp) o.row.done_session_id = real; if (o.id === tmp) o.id = real; });
+Object.values(S.done || {}).forEach((d) => { if (d.id === tmp) d.id = real; });
+if (S.sets && S.sets[tmp]) { S.sets[real] = S.sets[tmp]; delete S.sets[tmp]; }
+if (S.remarks && S.remarks[tmp]) { S.remarks[real] = S.remarks[tmp]; delete S.remarks[tmp]; }
+Object.values(S.sets || {}).forEach((arr) => arr.forEach((x) => { if (x.id === tmp) x.id = real; if (x.done_session_id === tmp) x.done_session_id = real; }));
+if (S.run && S.run.dsId === tmp) { S.run.dsId = real; store.set('lac_run', S.run); }
+if (S.bilan && S.bilan.dsId === tmp) S.bilan.dsId = real;
+if (S.run && S.run.prs) S.run.prs.forEach((p) => { if (p.setId === tmp) p.setId = real; });
+}
+let oqBusy = false;
+async function oqFlush(quiet) {
+if (oqBusy || !OQ.length || !navigator.onLine) return; oqBusy = true; let sent = 0;
+try {
+while (OQ.length) {
+const o = OQ[0]; let r;
+if (o.k === 'start') {
+r = await tryDb(sb.rpc('start_session', { p_planned_session: o.ps })); if (r.error) { if (isNet(r.error)) break; }
+else { const real = r.data; oqRemap(o.tmp, real); if (o.patch) OQ.splice(1, 0, { k: 'upd', t: 'done_sessions', id: real, patch: o.patch }); }
+} else if (o.k === 'set') {
+if (isTmp(o.row.done_session_id)) { OQ.shift(); continue; }
+r = await tryDb(sb.from('done_sets').insert(o.row).select('id').single()); if (r.error) { if (isNet(r.error)) break; } else oqRemap(o.tmp, r.data.id);
+} else if (o.k === 'del') { r = await tryDb(sb.from('done_sets').delete().eq('id', o.id)); if (r.error && isNet(r.error)) break; }
+else if (o.k === 'upd') { r = await tryDb(sb.from(o.t).update(o.patch).eq('id', o.id)); if (r.error && isNet(r.error)) break; }
+OQ.shift(); oqSave(); sent++;
+}
+} finally { oqBusy = false; }
+if (sent && !OQ.length && !quiet) toast('Connexion revenue : tout est bien envoyé ✓');
+if (sent && S.role === 'student' && !quiet) render();
+}
+function oqBanner() {
+if (S.role !== 'student') return '';
+if (OQ.length) return `<div class="oq-banner" role="status">📶 ${navigator.onLine ? 'Envoi en cours…' : 'Hors connexion'} · ${OQ.length} enregistrement${OQ.length > 1 ? 's' : ''} gardé${OQ.length > 1 ? 's' : ''} dans ton téléphone, envoi automatique dès que le réseau revient.</div>`;
+if (!navigator.onLine) return '<div class="oq-banner" role="status">📶 Hors connexion · continue ta séance, tes séries sont gardées dans ton téléphone.</div>';
+return '';
+}
+window.addEventListener('online', () => { if (S.role === 'student') render(); oqFlush(); });
+window.addEventListener('offline', () => { if (S.role === 'student') render(); });
+setInterval(() => { if (OQ.length) oqFlush(); }, 15000);
 /* ----- poids de corps ----- */
 const dayShort = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 function bwStats(rows) {
@@ -920,6 +1110,7 @@ lifts.sort((a, b) => b.now - a.now); lifts = lifts.slice(0, 8);
 }
 return `<div class="screen">
 <div class="head"><span class="kicker">Progression</span><h1 class="lg">Tes progrès</h1></div>
+${viewMotiv()}
 ${S.bw ? viewMyWeight() : ''}
 ${S.meas ? viewMyMeasures() : ''}
 ${S.oneRm.length ? `<div class="card accent"><div class="row between" style="margin-bottom:6px"><h2>Tes 1RM testés</h2><span class="t-12 c-muted">notés par Lucas</span></div>${oneRmGroups(S.oneRm).map((x) => `<div class="list-row" style="justify-content:space-between"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${dShort(x.last.tested_on)}${x.prev ? ' · avant : ' + fmt(x.prev.load_kg) + ' kg' : ''}${x.last.note ? ' · ' + esc(x.last.note) : ''}</span></span><span class="row" style="gap:10px">${oneRmDelta(x)}<span class="mid-num">${fmt(x.last.load_kg)} kg</span></span></div>`).join('')}</div>` : ''}
@@ -2384,7 +2575,9 @@ th.forEach((m) => { if (m.author === 'student' && !m.read_at) m.read_at = now; }
 /* ---------- actions séance ---------- */
 async function ensureDoneSession(sess) {
 if (S.done[sess.id]) return S.done[sess.id];
-const id = await q(sb.rpc('start_session', { p_planned_session: sess.id }));
+let id = null;
+if (navigator.onLine) { const r = await tryDb(sb.rpc('start_session', { p_planned_session: sess.id })); if (!r.error) id = r.data; else if (!isNet(r.error)) { toast('Problème de connexion, réessaie.', true); throw r.error; } }
+if (!id) { id = tmpId(); OQ.push({ k: 'start', ps: sess.id, tmp: id }); oqSave(); }
 const ds = { id, planned_session_id: sess.id, performed_at: new Date().toISOString(), duration_s: null, tonnage_kg: null, final_note: null };
 S.done[sess.id] = ds; S.sets[id] = S.sets[id] || []; S.remarks[id] = S.remarks[id] || [];
 return ds;
@@ -2393,7 +2586,7 @@ async function startSession(id, form) {
 const sess = sessById(id); if (!sess) return;
 try {
 const ds = await ensureDoneSession(sess);
-if (form) { ds.readiness = form; q(sb.from('done_sessions').update({ readiness: form }).eq('id', ds.id), true).catch(() => null); }
+if (form) { ds.readiness = form; dbUpdate('done_sessions', ds.id, { readiness: form }).catch(() => null); }
 const firstTodo = sess.ex.findIndex((e) => e.sets.some((s) => !s.doneRow));
 S.run = { psId: sess.id, dsId: ds.id, start: Date.now(), fin: {} };
 store.set('lac_run', S.run);
@@ -2437,7 +2630,9 @@ const reps = num(v.reps) != null ? Math.round(num(v.reps)) : (info.last && info.
 if (reps == null) { if (!silent) toast('Indique le nombre de répétitions.', true); return false; }
 const ds = await ensureDoneSession(sess);
 const row = { done_session_id: ds.id, planned_line_id: s.line ? s.line.id : null, exercise: e.name, set_number: s.sn, load_kg: kg, reps, effort: v.eff ? String(v.eff).replace('.', ',') : null };
-const saved = await q(sb.from('done_sets').insert(row).select('id,done_session_id,planned_line_id,exercise,set_number,load_kg,reps,effort,failed,logged_at').single());
+let saved = null;
+if (!isTmp(ds.id) && navigator.onLine) { const r = await tryDb(sb.from('done_sets').insert(row).select('id,done_session_id,planned_line_id,exercise,set_number,load_kg,reps,effort,failed,logged_at').single()); if (!r.error) saved = r.data; else if (!isNet(r.error)) { toast('Problème de connexion, réessaie.', true); throw r.error; } }
+if (!saved) { saved = { ...row, id: tmpId(), failed: false, logged_at: new Date().toISOString() }; OQ.push({ k: 'set', row, tmp: saved.id }); oqSave(); }
 S.sets[ds.id].push(saved); s.doneRow = saved;
 S.vals[s.key] = { kg: kg == null ? '' : fmt(kg), reps: String(reps), eff: saved.effort || '' };
 return true;
@@ -2449,7 +2644,7 @@ const v = readSetInputs(key);
 S.busy[key] = true; render();
 try {
 if (f.s.doneRow) {
-await q(sb.from('done_sets').delete().eq('id', f.s.doneRow.id));
+await dbDelSet(f.s.doneRow.id);
 const ds = S.done[sess.id];
 S.sets[ds.id] = S.sets[ds.id].filter((x) => x.id !== f.s.doneRow.id);
 f.s.doneRow = null;
@@ -2466,7 +2661,7 @@ const sess = sessById(S.run ? S.run.psId : S.selSession); if (!sess) return;
 const f = findSet(sess, key); if (!f || !f.s.doneRow) return;
 const v = readSetInputs(key);
 const patch = { load_kg: num(v.kg), reps: num(v.reps) == null ? f.s.doneRow.reps : Math.round(num(v.reps)), effort: v.eff ? String(v.eff) : null };
-try { const r = await q(sb.from('done_sets').update(patch).eq('id', f.s.doneRow.id).select('*').single()); Object.assign(f.s.doneRow, r); toast('Série mise à jour'); } catch (e) { /* toast */ }
+try { await dbUpdate('done_sets', f.s.doneRow.id, patch); Object.assign(f.s.doneRow, patch); toast('Série mise à jour'); } catch (e) { /* toast */ }
 }
 async function asPlanned() {
 const sess = sessById(S.run.psId); const e = sess.ex[S.selEx];
@@ -2526,7 +2721,7 @@ if (!k.done && !confirm('Aucune série notée. Terminer quand même la séance ?
 const duration = Math.round((Date.now() - S.run.start) / 1000);
 const rows = S.sets[ds.id] || [];
 const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0), 0);
-try { const up = { duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }; if (diff) up.difficulty = diff; await q(sb.from('done_sessions').update(up).eq('id', ds.id)); ds.duration_s = duration; ds.tonnage_kg = tonnage; if (diff) ds.difficulty = diff; } catch (e) { return; }
+try { const up = { duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }; if (diff) up.difficulty = diff; await dbUpdate('done_sessions', ds.id, up); ds.duration_s = duration; ds.tonnage_kg = tonnage; if (diff) ds.difficulty = diff; } catch (e) { return; }
 const rems = S.remarks[ds.id] || [];
 S.bilan = {
 prs: (S.run && S.run.prs) || [], name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
@@ -2534,6 +2729,7 @@ quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
 S.run = null; S.rest = null; store.del('lac_run'); store.del('lac_vals'); stopTicker(); keepAwake(false);
+setTimeout(() => loadMotiv(true), 1500);
 render(); window.scrollTo(0, 0);
 }
 /* ---------- minuteur de repos & chrono ---------- */
@@ -2627,7 +2823,7 @@ const a = document.createElement('a'); a.href = data.signedUrl; a.download = nam
 },
 async 'save-final'() {
 const b = S.bilan; const note = (document.getElementById('final-note') || {}).value || '';
-if (note.trim()) { try { await q(sb.from('done_sessions').update({ final_note: note.trim() }).eq('id', b.dsId)); toast('Envoyé à Lucas'); } catch (e) { return; } }
+if (note.trim()) { try { const off = await dbUpdate('done_sessions', b.dsId, { final_note: note.trim() }); toast(off ? 'Gardé : envoyé à Lucas dès que le réseau revient' : 'Envoyé à Lucas'); } catch (e) { return; } }
 S.bilan = null; S.screen = 'accueil'; const nx = nextSession(); S.selSession = nx ? nx.id : S.selSession; render(); window.scrollTo(0, 0);
 },
 async logout() { if (S.run && !confirm('Une séance est en cours. Te déconnecter quand même ?')) return; store.del('lac_run'); await sb.auth.signOut(); resetState(); render(); },
@@ -2648,6 +2844,7 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 ...ED_ACT,
 ...WR_ACT,
 'meas-sel'(el) { S.measSel = el.dataset.v; render(); },
+'month-share'(el) { shareMonth(el, el.dataset.m); },
 'calc-toggle'(el) { S.calcOpen = S.calcOpen === el.dataset.k ? null : el.dataset.k; render(); },
 'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },
 ...COACH2_ACT

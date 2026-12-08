@@ -393,3 +393,17 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .wk-rc:hover{background:rgba(184,166,255,.16);border-color:#B8A6FF}
 .wk-rc strong{font-size:14px}.wk-rc small{font-size:11px;color:#B8A6FF}
 .wk-rc.cur{border-color:#B8A6FF;background:rgba(184,166,255,.14)}
+
+.oq-banner{position:sticky;top:0;z-index:30;margin:0 -16px 8px;padding:9px 16px;background:#3A2A00;color:#FFD666;font-size:13px;font-weight:600;line-height:1.35;border-bottom:1px solid rgba(255,214,102,.35)}
+.motiv{gap:12px}
+.motiv-big{font-family:'Space Grotesk',sans-serif;font-size:34px;font-weight:800;line-height:1.1}
+.motiv-big small{font-size:15px;font-weight:600;color:#C9C3E3;font-family:Inter,sans-serif}
+.motiv-chip .motiv-fire{font-size:26px}
+.badges{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.badge{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 6px;border-radius:14px;background:rgba(184,166,255,.06);border:1px solid rgba(184,166,255,.12);text-align:center}
+.badge-e{font-size:28px;filter:grayscale(1);opacity:.35}
+.badge-t{font-size:11.5px;font-weight:700;line-height:1.2;color:#8F89AC}
+.badge.on{background:linear-gradient(160deg,rgba(255,214,102,.16),rgba(184,166,255,.1));border-color:rgba(255,214,102,.45)}
+.badge.on .badge-e{filter:none;opacity:1}.badge.on .badge-t{color:#F4F2FB}
+.badge-p{width:80%;height:4px;border-radius:2px;background:rgba(184,166,255,.15);overflow:hidden}.badge-p i{display:block;height:100%;background:#B8A6FF}
+.badge-v{font-size:10.5px;color:#8F89AC}
