@@ -407,3 +407,5 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .badge.on .badge-e{filter:none;opacity:1}.badge.on .badge-t{color:#F4F2FB}
 .badge-p{width:80%;height:4px;border-radius:2px;background:rgba(184,166,255,.15);overflow:hidden}.badge-p i{display:block;height:100%;background:#B8A6FF}
 .badge-v{font-size:10.5px;color:#8F89AC}
+
+.push-card{border-color:rgba(184,166,255,.45);gap:8px}

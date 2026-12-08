@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '8 décembre · 18 h 00';
+const APP_VERSION = '8 décembre · 19 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -102,7 +102,7 @@ try {
 const isCoach = await q(sb.rpc('is_coach'), true).catch(() => false);
 S.role = isCoach ? 'coach' : 'student';
 if (S.role === 'coach') { S.screen = 'activite'; await loadCoach(); }
-else { S.screen = 'accueil'; await loadStudent(); }
+else { S.screen = 'accueil'; await loadStudent(); const h = location.hash.slice(1); if (['messages', 'semaine', 'checkin', 'progres'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
 } catch (e) { console.error(e); }
 S.loading = false; render();
 if (S.role === 'student' && S.run) startTicker();
@@ -487,6 +487,7 @@ ${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-mute
 ${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
 ${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
+${pushCard(true)}
 ${motivChip()}
 ${bwHome()}
 ${ciCard(true)}
@@ -505,6 +506,7 @@ const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.lengt
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${pushCard(true)}
 ${motivChip()}
 ${bwHome()}
 ${ciCard(true)}
@@ -704,6 +706,48 @@ toast('Image enregistrée');
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
 }
+/* ----- notifications sur le téléphone ----- */
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const pushSupport = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushStatus() { if (!pushSupport()) return isIOS && !standalone() ? 'ios-install' : 'unsupported'; if (Notification.permission === 'denied') return 'denied'; return S.pushOn ? 'on' : 'off'; }
+const b64u = (s) => { const raw = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
+async function pushSave(sub) { const j = sub.toJSON(); await q(sb.from('push_subs').upsert({ student_id: S.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' }), true).catch(() => null); }
+async function pushCheck() {
+if (!pushSupport() || S.role !== 'student' || !S.me) return;
+try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); S.pushOn = !!sub && Notification.permission === 'granted'; if (S.pushOn) await pushSave(sub); render(); } catch (e) { /* pas de push */ }
+}
+async function pushEnable(el) {
+if (el) el.disabled = true;
+try {
+const perm = await Notification.requestPermission();
+if (perm !== 'granted') { toast('Notifications refusées. Tu peux les autoriser dans les réglages de ton téléphone.', true); return; }
+const key = await q(sb.rpc('push_public_key'));
+const reg = await navigator.serviceWorker.ready;
+let sub = await reg.pushManager.getSubscription();
+if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+await pushSave(sub); S.pushOn = true; toast('Notifications activées 🔔');
+} catch (e) { console.error(e); toast('Impossible d’activer les notifications sur ce téléphone.', true); } finally { if (el) el.disabled = false; render(); }
+}
+async function pushDisable() {
+try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch (e) { /* ignore */ }
+S.pushOn = false; render(); toast('Notifications désactivées');
+}
+function pushCard(home) {
+if (!S.me) return ''; const st = pushStatus();
+if (home && (st === 'on' || st === 'unsupported' || st === 'denied' || store.get('lac_push_hide_' + S.me.id))) return '';
+const later = home ? '<button class="link-btn c-muted" data-act="push-later">Plus tard</button>' : '';
+if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappel du check-in le vendredi.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
+if (st === 'ios-install') return `<div class="card push-card"><span class="t-14 t-strong">🔔 Reçois les notifications sur ton iPhone</span><span class="t-13" style="line-height:1.5">Sur iPhone, il faut d’abord installer l’appli : dans Safari, touche <strong>Partager</strong> (le carré avec la flèche ⬆️), puis <strong>« Sur l’écran d’accueil »</strong>. Ouvre ensuite l’appli depuis sa nouvelle icône et reviens ici.</span>${later}</div>`;
+if (st === 'denied') return '<div class="card"><span class="t-14 t-strong">🔕 Notifications bloquées</span><span class="t-13 c-muted">Pour les recevoir, autorise-les pour cette appli dans les réglages de ton téléphone.</span></div>';
+if (st === 'unsupported') return home ? '' : '<div class="card"><span class="t-14 t-strong">🔕 Notifications indisponibles</span><span class="t-13 c-muted">Ce navigateur ne gère pas les notifications. Sur Android, utilise Chrome ; sur iPhone, installe l’appli sur l’écran d’accueil.</span></div>';
+return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in le vendredi.</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+const d = e.data || {}; if (!d.nav || S.role !== 'student') return;
+S.screen = d.nav; render(); window.scrollTo(0, 0);
+if (d.nav === 'messages') q(sb.from('messages').select('id,author,body,created_at').eq('student_id', S.me.id).order('created_at', { ascending: true }).limit(300), true).then((m) => { S.messages = m || S.messages; render(); }).catch(() => null);
+});
 /* ----- motivation : série, badges, récap du mois ----- */
 async function loadMotiv(after) {
 try {
@@ -858,6 +902,7 @@ if (S.sets && S.sets[tmp]) { S.sets[real] = S.sets[tmp]; delete S.sets[tmp]; }
 if (S.remarks && S.remarks[tmp]) { S.remarks[real] = S.remarks[tmp]; delete S.remarks[tmp]; }
 Object.values(S.sets || {}).forEach((arr) => arr.forEach((x) => { if (x.id === tmp) x.id = real; if (x.done_session_id === tmp) x.done_session_id = real; }));
 if (S.run && S.run.dsId === tmp) { S.run.dsId = real; store.set('lac_run', S.run); }
+const sr = store.get('lac_run'); if (sr && sr.dsId === tmp) { sr.dsId = real; store.set('lac_run', sr); }
 if (S.bilan && S.bilan.dsId === tmp) S.bilan.dsId = real;
 if (S.run && S.run.prs) S.run.prs.forEach((p) => { if (p.setId === tmp) p.setId = real; });
 }
@@ -1181,6 +1226,7 @@ return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma f
 function viewCompte() {
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
+${S.role === 'student' ? pushCard(false) : ''}
 ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
 <label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
@@ -2844,6 +2890,9 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 ...ED_ACT,
 ...WR_ACT,
 'meas-sel'(el) { S.measSel = el.dataset.v; render(); },
+'push-on'(el) { pushEnable(el); },
+'push-off'() { pushDisable(); },
+'push-later'() { store.set('lac_push_hide_' + S.me.id, 1); render(); },
 'month-share'(el) { shareMonth(el, el.dataset.m); },
 'calc-toggle'(el) { S.calcOpen = S.calcOpen === el.dataset.k ? null : el.dataset.k; render(); },
 'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },
