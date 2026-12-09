@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 23 h 00';
+const APP_VERSION = '9 décembre · 23 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -718,10 +718,11 @@ return `<div class="screen">
 ${url ? `<input class="input" id="sante-url" readonly value="${esc(url)}" aria-label="Ton lien personnel"><button class="btn primary" data-act="sante-copy">Copier mon lien</button>` : '<p class="empty" style="margin:0">Chargement de ton lien…</p>'}</div>
 <div class="card sante"><h2>2. Crée le raccourci</h2>
 ${st(1, 'Ouvre l’app Raccourcis', 'Onglet <b>Raccourcis</b>, touche <b>+</b> en haut à droite. Renomme-le <b>« Pas coaching »</b>.')}
-${st(2, 'Ajoute « Rechercher des échantillons de santé »', 'Touche <b>Type</b> et choisis <b>Nombre de pas</b>. Ajoute le filtre <b>Date de début</b> → <b>est aujourd’hui</b>. Mets <b>Grouper par</b> sur <b>Jour</b>.')}
-${st(3, 'Ajoute « Calculer des statistiques »', 'Choisis <b>Somme</b> des <b>Échantillons de santé</b>.')}
-${st(4, 'Ajoute « Obtenir le contenu de l’URL »', 'Touche <b>URL</b> et colle ton lien. Place le curseur tout à la fin, juste après <b>s=</b>, et touche la variable <b>Statistiques</b> au-dessus du clavier.')}
-${st(5, 'Teste', 'Touche <b>▶︎</b> en bas et autorise l’accès à Santé. Tu dois voir « OK … pas enregistrés ✅ ».')}
+${st(2, 'Ajoute « Rechercher des échantillons de santé »', 'Touche le type et choisis <b>Steps</b> (nombre de pas). Touche <b>« est dans les derniers 7 jours »</b> et choisis <b>« est aujourd’hui »</b>. Mets <b>Grouper par</b> sur <b>Jour</b>.')}
+${st(3, 'Ajoute « Calculer des statistiques »', 'Elle s’affiche « Calculer l’opération ». Choisis <b>Somme</b> de <b>Échantillons de Santé</b>.')}
+${st(4, 'Ajoute « Texte »', 'Colle ton lien dans le bloc. Puis, dans la barre au-dessus du clavier, touche <b>📊 Somme</b> pour l’ajouter juste après <b>s=</b>. Ne tape pas le mot : c’est une étiquette avec une icône.')}
+${st(5, 'Ajoute « Obtenir le contenu de l’URL »', 'Il se place sous « Texte » et doit afficher <b>Texte</b>.')}
+${st(6, 'Teste', 'Touche <b>▶︎</b> en bas à droite et autorise l’accès à Santé. Tu dois voir « OK … pas enregistrés ✅ ».')}
 </div>
 <div class="card sante"><h2>3. Rends-le automatique</h2>
 ${st(1, 'Onglet Automatisation', 'Touche <b>+</b> (ou <b>Nouvelle automatisation</b>), puis <b>Heure de la journée</b>.')}
