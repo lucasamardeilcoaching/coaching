@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 17 h 30';
+const APP_VERSION = '9 décembre · 21 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -142,6 +142,7 @@ const uid = S.user.id;
 S.me = await q(sb.from('students').select('id,nickname,first_name,effort_scale').eq('user_id', uid).maybeSingle());
 if (!S.me) return;
 await oqFlush(true).catch(() => null);
+if (!store.get('lac_onb_' + S.me.id)) S.onb = 0;
 sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) || {}; render(); }).catch(() => { S.myAth = null; });
 sb.from('bodyweights').select('day,weight').eq('student_id', S.me.id).order('day').then(({ data }) => { S.bw = data || []; render(); }).catch(() => { S.bw = []; });
 sb.from('checkins').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(20).then(({ data }) => { S.ci = data || []; render(); }).catch(() => { S.ci = []; });
@@ -423,7 +424,7 @@ if (S.role === 'coach') html = viewCoach();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
-$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.wr ? viewWeekRecap() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '') + (S.role === 'coach' && S.coach.ipForm ? viewIpForm() : '');
+$app.innerHTML = html + (S.lightbox ? viewLightbox() : '') + (S.formAsk ? viewFormAsk() : '') + (S.diffAsk && S.run ? viewDiffAsk() : '') + (S.wr ? viewWeekRecap() : '') + (S.role === 'coach' && S.coach.sd ? viewSessDetail() : '') + (S.role === 'coach' && S.coach.ipForm ? viewIpForm() : '') + (S.role === 'student' && S.onb != null ? viewOnb() : '');
 afterRender();
 if (S.role === 'student' && S.me && S.screen === 'accueil' && S.cur && !S.wr && S.sessions.length && !nextSession() && !store.get('lac_wr_' + S.cur.id, '')) { store.set('lac_wr_' + S.cur.id, '1'); openWeekRecap(S.me.id, S.cur.id); }
 }
@@ -484,14 +485,9 @@ return `<div class="screen">${brand(true)}
 ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span class="row"><span class="chrono" style="font-size:16px"><span class="dot"></span><span data-chrono>${clock((Date.now() - S.run.start) / 1000)}</span></span><span class="grow t-14 t-strong">Séance en cours : ${esc((sessById(S.run.psId) || {}).name || '')}</span><span class="c-lilac">→</span></span></button>` : ''}
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
-${nx ? `<div class="card row between"><span class="col"><span class="t-12 c-muted">${sessStats(nx).status === 'En cours' ? 'Séance à terminer' : 'Prochaine séance'}</span><span class="t-17 t-strong">${esc(nx.name)} · ${nx.ex.length} exercices</span></span><button class="btn primary small" data-act="open-session" data-id="${nx.id}">Y aller</button></div>` : ''}
-${S.meas && !S.meas.some((m) => m.month === curMonth()) ? `<div class="card ath-ask"><h2>📏 Mensurations de ${monthFr(curMonth())}</h2><p class="empty" style="margin:0">Prends tes mensurations ce mois-ci (avant le ${lastDayFr()}) pour suivre ta progression.</p><button class="btn primary small" data-act="go" data-to="progres" style="align-self:flex-start">Remplir mes mensurations</button></div>` : ''}
-${S.myAth && !S.myAth.student_filled_at ? `<div class="card ath-ask"><h2>📝 Ta fiche athlète</h2><p class="empty" style="margin:0">Lucas a besoin de quelques infos pour adapter ton suivi : âge, taille, poids, objectif, blessures… Ça prend 1 minute.</p><button class="btn primary small" data-act="go" data-to="compte" style="align-self:flex-start">Remplir ma fiche</button></div>` : ''}
+${todayCard(nx, allDone)}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
-${pushCard(true)}
 ${motivChip()}
-${bwHome()}
-${ciCard(true)}
 ${photoCard()}
 <button class="tap card row" data-act="go" data-to="messages" style="flex-direction:row;min-height:56px">${svg(ICON.chat, 22, '#B8A6FF')}<span class="grow t-14 t-strong">Écrire à Lucas</span><span class="c-muted">→</span></button>
 <button class="tap card row" data-act="go" data-to="records" style="flex-direction:row;min-height:56px">${svg('M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3', 22, '#B8A6FF')}<span class="grow t-14 t-strong">Mes records</span><span class="t-13 c-muted">${S.records.length} exercices →</span></button>
@@ -500,22 +496,15 @@ ${photoCard()}
 function viewSemaine() {
 if (!S.cur) return `<div class="screen"><div class="head"><h1 class="lg">Ta semaine</h1></div><div class="card"><p class="empty">Pas encore de programme publié.</p></div></div>`;
 const days = weekDays();
-const ws = days.map((d) => num((S.logs[d.iso] || {}).fasting_weight)).filter((v) => v != null);
 const st = days.map((d) => num((S.logs[d.iso] || {}).steps)).filter((v) => v != null);
-const avgW = ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '—';
 const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="row" style="gap:10px;align-items:center">${anaMini(s)}<span class="tag ${cls}">${k.status}</span></span></button>`; }).join('')}
-${pushCard(true)}
-${motivChip()}
-${bwHome()}
-${ciCard(true)}
-${photoCard()}
-<div class="card"><h2>Poids à jeun &amp; pas</h2>
-<div class="log-head"><span>Jour</span><span>Poids (kg)</span><span>Pas</span></div>
-${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Poids à jeun ${d.name}" inputmode="decimal" placeholder="—" data-log="w" data-day="${d.iso}" value="${r.fasting_weight == null ? '' : esc(fmt(r.fasting_weight))}"><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
-<div class="row between" style="border-top:1px solid var(--line);padding-top:10px"><span class="t-14 c-muted">Moyenne de la semaine</span><span class="t-14 t-strong">${avgW} · ${avgS}</span></div>
+<div class="card"><h2>Pas de la semaine</h2><span class="t-12 c-muted">Ton poids se note maintenant sur l’accueil (pesée à jeun du matin).</span>
+<div class="log-head steps"><span>Jour</span><span>Pas</span></div>
+${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row steps ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
+<div class="row between" style="border-top:1px solid var(--line);padding-top:10px"><span class="t-14 c-muted">Moyenne de la semaine</span><span class="t-14 t-strong">${avgS}</span></div>
 </div>
 </div>`;
 }
@@ -707,6 +696,96 @@ toast('Image enregistrée');
 }
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
+}
+/* ----- accueil : à faire aujourd'hui ----- */
+function todayCard(nx, allDone) {
+const it = []; const dow = (new Date().getDay() + 6) % 7; const today = isoDay(new Date());
+if (!S.run) {
+if (nx) it.push({ done: false, t: `Séance : ${esc(nx.name)}`, sub: `${nx.ex.length} exercices · ${nx.setsTotal} séries${sessStats(nx).status === 'En cours' ? ' · à terminer' : ''}`, btn: `<button class="btn primary small" data-act="open-session" data-id="${nx.id}">${sessStats(nx).status === 'En cours' ? 'Reprendre' : 'Lancer'}</button>` });
+else if (allDone) it.push({ done: true, t: 'Toutes tes séances de la semaine' });
+}
+if (S.bw) {
+const cur = S.bw.find((x) => x.day === today);
+if (cur) it.push({ done: true, t: `Pesée à jeun · ${fmt(num(cur.weight))} kg` });
+else it.push({ done: false, t: 'Pesée à jeun <span class="c-muted" style="font-weight:500">· facultatif</span>', sub: 'Le matin, avant de manger', act: 'bw-open', extra: S.bwOpen ? `<form class="today-bw" data-form="bw" novalidate><input class="input grow" name="weight" inputmode="decimal" placeholder="ex. 78,4" aria-label="Poids à jeun en kg"><button class="btn primary small" type="submit">Enregistrer</button><div class="err" id="bw-err" role="alert"></div></form>` : '' });
+}
+if (S.ci) {
+const wk = ciTarget(); const done = S.ci.some((x) => x.week_start === wk);
+if (wk !== curWeek() && !done) it.push({ done: false, t: 'Check-in de la semaine dernière', sub: 'En retard, 30 secondes', go: 'checkin' });
+else if (dow >= 4) it.push(done ? { done: true, t: 'Check-in de la semaine' } : { done: false, t: 'Check-in de la semaine', sub: 'C’est la fin de semaine, 30 secondes', go: 'checkin' });
+}
+if (S.photos && dow >= 4) { const n = S.photos.filter((r) => r.week_start === curWeek()).length; it.push(n >= 6 ? { done: true, t: 'Bilan photo de la semaine' } : { done: false, t: 'Bilan photo de la semaine', sub: `${n} / 6 photos`, go: 'photos' }); }
+if (S.meas && !S.meas.some((m) => m.month === curMonth())) it.push({ done: false, t: `Mensurations de ${monthFr(curMonth()).split(' ')[0]}`, sub: `Une fois par mois, avant le ${lastDayFr()}`, go: 'progres' });
+if (S.myAth && !S.myAth.student_filled_at) it.push({ done: false, t: 'Ta fiche athlète', sub: '1 minute, une seule fois', go: 'compte' });
+const ps = S.me ? pushStatus() : 'unsupported';
+if ((ps === 'off' || ps === 'ios-install') && !store.get('lac_push_hide_' + S.me.id)) it.push({ done: false, t: 'Activer les notifications', sub: ps === 'ios-install' ? 'Sur iPhone : installe d’abord l’appli' : 'Programme prêt, messages, rappels', ...(ps === 'off' ? { btn: '<button class="btn dark small" data-act="push-on">Activer</button>' } : { go: 'compte' }) });
+if (!it.length) return '';
+const n = it.filter((x) => x.done).length;
+return `<div class="card today"><div class="row between"><h2>À faire aujourd’hui</h2><span class="t-13 c-muted">${n} / ${it.length} fait${n > 1 ? 's' : ''}</span></div>
+<div class="today-bar"><i style="width:${Math.round(n / it.length * 100)}%"></i></div>
+${it.map((x) => { const inner = `<span class="today-ck ${x.done ? 'on' : ''}" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="col grow"><span class="t-14 ${x.done ? 'today-done' : 't-strong'}">${x.t}</span>${x.sub && !x.done ? `<span class="t-12 c-muted">${x.sub}</span>` : ''}</span>`;
+if (x.done || x.btn) return `<div class="today-it">${inner}${x.btn || ''}</div>`;
+return `<button class="tap today-it" ${x.act ? `data-act="${x.act}"` : `data-act="go" data-to="${x.go}"`}>${inner}<span class="c-lilac">${x.act ? (S.bwOpen ? '▲' : '+') : '→'}</span></button>${x.extra || ''}`; }).join('')}
+</div>`;
+}
+/* ----- premier lancement guidé ----- */
+function viewOnb() {
+const i = S.onb || 0; const ps = pushStatus();
+const P = [
+{ e: '👋', t: 'Bienvenue dans ton appli', b: '<p>Ici tu retrouves ton programme chaque semaine, tu notes tes séances et tu suis tes progrès.</p><p>Lucas voit tout ce que tu notes et adapte ton suivi.</p>' },
+{ e: '🏋️', t: 'Pendant la séance', b: '<ul><li>Lance ta séance depuis l’accueil</li><li>Note la charge et les répétitions de chaque série, puis valide ✓</li><li>Le chrono de repos démarre tout seul</li><li>« Disques & échauffement » t’aide à charger la barre</li></ul>' },
+{ e: '🗓️', t: 'Ta routine', b: '<ul><li>⚖️ Pèse-toi le matin à jeun, le plus souvent possible</li><li>🗒️ Le vendredi : ton check-in (sommeil, stress, nutrition, énergie)</li><li>📸 Une fois par semaine : ton bilan photo</li><li>📏 Une fois par mois : tes mensurations</li></ul><p>Tout est rappelé dans « À faire aujourd’hui » sur l’accueil.</p>' },
+{ e: '🔔', t: 'Reste au courant', b: `<p>Active les notifications pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in.</p>${ps === 'off' ? '<button class="btn dark" data-act="push-on" style="width:100%">Activer les notifications</button>' : (ps === 'on' ? '<p class="c-lilac">Notifications activées ✓</p>' : (ps === 'ios-install' ? '<p class="t-13 c-muted">Sur iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil », et ouvre l’appli depuis l’icône.</p>' : ''))}` }
+];
+const p = P[i];
+return `<div class="onb" role="dialog" aria-modal="true" aria-label="Découverte de l’appli">
+<div class="onb-top"><span>${i + 1} / 4</span>${i < 3 ? '<button class="link-btn c-muted" data-act="onb-done">Passer</button>' : ''}</div>
+<div class="onb-e" aria-hidden="true">${p.e}</div><h1 class="onb-t">${p.t}</h1><div class="onb-b">${p.b}</div>
+<div class="onb-dots">${P.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+<div class="row" style="gap:10px">${i ? '<button class="btn dark" data-act="onb-prev" style="flex:1">Retour</button>' : ''}<button class="btn primary" data-act="${i < 3 ? 'onb-next' : 'onb-done'}" style="flex:2">${i < 3 ? 'Suivant' : 'C’est parti 💪'}</button></div>
+</div>`;
+}
+/* ----- coach : invitation & à surveiller ----- */
+async function loadAuth() { const { data } = await sb.rpc('coach_students_auth'); S.coach.auth = {}; (data || []).forEach((r) => { S.coach.auth[r.student_id] = r; }); }
+function inviteCard(stu) {
+const a = (S.coach.auth || {})[stu.id]; if (!a) { if (!S.coach.auth) loadAuth().then(render).catch(() => {}); return ''; }
+const never = !a.last_sign_in_at;
+return `<div class="card row between" style="flex-direction:row;gap:12px;flex-wrap:wrap;align-items:center"><span class="col"><span class="t-14 t-strong">${esc(a.email || 'Pas d’adresse e-mail')}</span><span class="t-12" style="color:${never ? '#F0997B' : '#A9A3C4'}">${never ? 'Jamais connecté' : 'Dernière connexion : ' + dtFr(a.last_sign_in_at)}</span></span>${a.email ? `<button class="btn ${never ? 'primary' : 'dark'} small" data-act="invite" data-stu="${stu.id}">📩 ${never ? 'Envoyer l’invitation' : 'Renvoyer un lien de connexion'}</button>` : ''}</div>`;
+}
+async function loadWatch() {
+const C = S.coach; const ids = C.students.map((s) => s.id); if (!ids.length) { C.watch = []; return; }
+const since7 = new Date(Date.now() - 7 * 864e5).toISOString(); const since14 = isoDay(new Date(Date.now() - 14 * 864e5));
+const [, dss, cis, pains, progs] = await Promise.all([
+loadAuth().catch(() => { C.auth = C.auth || {}; }),
+q(sb.from('done_sessions').select('student_id,performed_at,duration_s').in('student_id', ids).not('duration_s', 'is', null).order('performed_at', { ascending: false }).limit(500), true).catch(() => []),
+q(sb.from('checkins').select('*').in('student_id', ids).gte('week_start', since14).order('week_start', { ascending: false }), true).catch(() => []),
+q(sb.from('remarks').select('id,done_session_id,exercise,body,created_at').eq('is_pain', true).gte('created_at', since7).order('created_at', { ascending: false }), true).catch(() => []),
+q(sb.from('programs').select('student_id,status,publish_at').in('student_id', ids).eq('archived', false), true).catch(() => [])
+]);
+if (!C.pay) { try { const [plans, pays] = await Promise.all([q(sb.from('billing_plans').select('*'), true), q(sb.from('payments').select('*'), true)]); C.pay = { plans: plans || [], pays: (pays || []).filter((p) => p.month) }; } catch (e) { /* sans paiements */ } }
+const pIds = [...new Set((pains || []).map((r) => r.done_session_id))];
+const pDs = pIds.length ? (await q(sb.from('done_sessions').select('id,student_id').in('id', pIds), true).catch(() => [])) || [] : [];
+const W = []; const nick = (id) => esc((C.students.find((s) => s.id === id) || {}).nickname || '');
+const now = Date.now(); const dom = new Date().getDate();
+(pains || []).forEach((r) => { const d = pDs.find((x) => x.id === r.done_session_id); if (!d) return; W.push({ k: 'pain', ic: '⚠️', tone: 'red', stu: d.student_id, t: `${nick(d.student_id)} · douleur signalée`, sub: `${esc(r.exercise || '')}${r.exercise ? ' : ' : ''}${esc(String(r.body || '').slice(0, 90))} · ${dtFr(r.created_at)}`, btn: 'Voir la séance', ds: r.done_session_id }); });
+C.students.forEach((s) => {
+const a = (C.auth || {})[s.id]; const hasProg = (progs || []).some((p) => p.student_id === s.id && weekStatus(p).key === 'pub');
+if (a && !a.last_sign_in_at) { W.push({ k: 'never', ic: '😴', tone: 'lilac', stu: s.id, t: `${nick(s.id)} · jamais connecté`, sub: 'Il n’a pas encore créé son mot de passe.', btn: 'Envoyer l’invitation', invite: true }); return; }
+const last = (dss || []).find((d) => d.student_id === s.id);
+if (hasProg) { const days = last ? Math.floor((now - new Date(last.performed_at)) / 864e5) : null; if (!last || days >= 5) W.push({ k: 'idle', ic: '⏸️', tone: 'lilac', stu: s.id, t: `${nick(s.id)} · ${last ? `aucune séance depuis ${days} jours` : 'aucune séance notée'}`, sub: last ? `Dernière séance le ${dtFr(last.performed_at)}` : 'Son programme est en ligne.', btn: 'Écrire', to: 'cmessages' }); }
+const ci = (cis || []).find((c) => c.student_id === s.id);
+if (ci) { const low = CI.filter(([k]) => ci[k] != null && ci[k] <= 3); if (low.length) W.push({ k: 'ci', ic: '🗒️', tone: 'amber', stu: s.id, t: `${nick(s.id)} · check-in difficile`, sub: low.map(([k, l]) => `${l} ${ci[k]}/10`).join(' · ') + (ci.comment ? ' · « ' + esc(String(ci.comment).slice(0, 60)) + ' »' : ''), btn: 'Voir', to: 'eleves' }); }
+if (C.pay && dom >= 6) { const p = payState(s.id, curMonth()); if (p.st === 'due' || p.st === 'part') W.push({ k: 'pay', ic: '💶', tone: 'amber', stu: s.id, t: `${nick(s.id)} · ${monthFr(curMonth()).split(' ')[0]} ${p.st === 'part' ? 'pas entièrement réglé' : 'non réglé'}`, sub: `${eur(p.paid)} / ${eur(p.price)}`, btn: 'Paiements', to: 'paiements' }); }
+});
+C.watch = W; render();
+}
+function viewWatch() {
+const W = S.coach.watch; if (!W) return '';
+if (!W.length) return '<div class="card watch ok"><span class="t-14">✅ <strong>À surveiller</strong> : rien à signaler, tout le monde est sur les rails.</span></div>';
+const bg = { red: 'rgba(240,149,123,.18)', lilac: 'rgba(184,166,255,.15)', amber: 'rgba(255,214,102,.16)' };
+return `<div class="card watch"><div class="row between"><h2>🚨 À surveiller</h2><span class="t-13 c-muted">${W.length} alerte${W.length > 1 ? 's' : ''}</span></div>
+${W.map((w) => `<div class="watch-it"><span class="watch-ic" style="background:${bg[w.tone]}" aria-hidden="true">${w.ic}</span><span class="col grow"><span class="t-14 t-strong">${w.t}</span><span class="t-12 c-muted">${w.sub}</span></span>${w.invite ? `<button class="btn dark small" data-act="invite" data-stu="${w.stu}">${w.btn}</button>` : `<button class="btn dark small" data-act="todo-go" data-stu="${w.stu}" ${w.ds ? `data-ds="${w.ds}"` : `data-to="${w.to}"`}>${w.btn}</button>`}</div>`).join('')}
+<span class="t-12 c-muted">Les alertes disparaissent toutes seules quand c’est réglé.</span></div>`;
 }
 /* ----- planche anatomique ----- */
 const MUS = { pecs: 'Pectoraux', epaules: 'Épaules', biceps: 'Biceps', triceps: 'Triceps', avbras: 'Avant-bras', abdos: 'Abdos', obliques: 'Obliques', trapezes: 'Trapèzes', dorsaux: 'Dorsaux', lombaires: 'Lombaires', fessiers: 'Fessiers', quadris: 'Quadriceps', ischios: 'Ischios', adducteurs: 'Adducteurs', mollets: 'Mollets' };
@@ -1386,6 +1465,7 @@ function viewCoachActivite() {
 const C = S.coach;
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Espace coach</span><h1>Activité</h1></div>
+${viewWatch()}
 ${viewTodo()}
 <div class="seg" role="tablist"><button role="tab" class="${C.act === 'remarques' ? 'on' : ''}" data-act="seg" data-v="remarques">Remarques</button><button role="tab" class="${C.act === 'seances' ? 'on' : ''}" data-act="seg" data-v="seances">Séances</button></div>
 ${C.act === 'remarques'
@@ -1400,6 +1480,7 @@ return `<div class="screen">
 <div class="head"><span class="kicker">Espace coach</span><h1>Élèves</h1></div>
 ${studentPick()}
 ${!stu ? '' : !d ? '<div class="boot" style="min-height:120px"><div class="spinner"></div></div>' : `
+${inviteCard(stu)}
 ${viewAthlete('stu', stu.id, stu.nickname)}
 ${viewCoachWeight(stu.id, stu.nickname)}
 ${viewCoachCheckins(stu.id, stu.nickname)}
@@ -2715,6 +2796,7 @@ C.threads = {}; (msgs || []).forEach((m) => (C.threads[m.student_id] = C.threads
 if (!C.stu && C.students[0]) C.stu = C.students[0].id;
 await loadCoachExtras();
 await loadTodo().catch((e) => { console.error(e); C.todo = { since: nowIso(), items: [] }; });
+loadWatch().catch((e) => { console.error(e); C.watch = []; render(); });
 }
 async function loadCoachDetail() {
 const C = S.coach; const id = C.stu; if (!id) return;
@@ -2724,14 +2806,14 @@ const since = new Date(Date.now() - 7 * 864e5);
 const [summary, records, logs, photos, orm, allRec, wks] = await Promise.all([
 prog ? q(sb.from('v_session_summary').select('*').eq('student_id', id).eq('week_order', prog.week_order).order('position'), true).catch(() => []) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps').eq('student_id', id).order('best_load', { ascending: false }).limit(6), true).catch(() => []),
-q(sb.from('daily_logs').select('fasting_weight').eq('student_id', id).gte('log_date', isoDay(since)), true).catch(() => []),
+q(sb.from('bodyweights').select('weight').eq('student_id', id).gte('day', isoDay(since)), true).catch(() => []),
 q(sb.from('photo_checks').select('*').eq('student_id', id).order('week_start', { ascending: false }).limit(150), true).catch(() => []),
 q(sb.from('one_rm').select('*').eq('student_id', id).order('tested_on', { ascending: false }), true).catch(() => []),
 q(sb.from('v_records').select('exercise').eq('student_id', id), true).catch(() => []),
 q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status').eq('student_id', id).eq('archived', false).order('week_order', { ascending: false }).limit(24), true).catch(() => [])
 ]);
 await signPhotos((photos || []).filter((r) => r.week_start === (photos[0] || {}).week_start));
-const ws = (logs || []).map((l) => num(l.fasting_weight)).filter((v) => v != null);
+const ws = (logs || []).map((l) => num(l.weight)).filter((v) => v != null);
 if (C.stu !== id) return;
 C.photoWeek = null;
 C.detail = { weeks: wks || [], prog, summary: summary || [], records: records || [], photos: photos || [], oneRm: orm || [], exNames: [...new Set((allRec || []).map((r) => r.exercise).concat((orm || []).map((r) => r.exercise)))].sort((a, b) => a.localeCompare(b, 'fr')), avgW: ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' kg' : '' };
@@ -2947,7 +3029,7 @@ if (S.role === 'coach' && to === 'eleves' && !S.coach.detail) loadCoachDetail();
 if (S.role === 'coach' && to === 'programmes' && (!S.coach.ed || S.coach.ed.stu !== S.coach.stu)) loadEditor();
 if (S.role === 'coach' && to === 'presentiel') loadIp();
 if (S.role === 'coach' && to === 'paiements') loadPayments();
-if (S.role === 'coach' && to === 'activite') loadTodo().then(render).catch(() => {});
+if (S.role === 'coach' && to === 'activite') { loadTodo().then(render).catch(() => {}); loadWatch().catch(() => {}); }
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
 },
@@ -3019,6 +3101,16 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 'push-on'(el) { pushEnable(el); },
 'push-off'() { pushDisable(); },
 'push-later'() { store.set('lac_push_hide_' + S.me.id, 1); render(); },
+'onb-next'() { S.onb = Math.min(3, (S.onb || 0) + 1); render(); },
+'onb-prev'() { S.onb = Math.max(0, (S.onb || 0) - 1); render(); },
+'onb-done'() { store.set('lac_onb_' + S.me.id, 1); S.onb = null; if (S.myAth && !S.myAth.student_filled_at) { S.screen = 'compte'; toast('Dernière étape : ta fiche athlète 📝'); } render(); window.scrollTo(0, 0); },
+'bw-open'() { S.bwOpen = !S.bwOpen; render(); const i = document.querySelector('.today [name=weight]'); if (i) i.focus(); },
+async invite(el) {
+const a = (S.coach.auth || {})[el.dataset.stu]; if (!a || !a.email) { toast('Pas d’adresse e-mail pour cet élève.', true); return; }
+el.disabled = true; const { error } = await sb.auth.resetPasswordForEmail(a.email, { redirectTo: location.origin + location.pathname }); el.disabled = false;
+if (error) { toast(/rate|second|limit/i.test(error.message) ? 'Trop d’envois rapprochés : réessaie dans une minute.' : 'Envoi impossible : ' + error.message, true); return; }
+toast(`Invitation envoyée à ${a.email} ✓`);
+},
 'ana-sel'(el) { S.anaSel = S.anaSel === el.dataset.m ? null : el.dataset.m; render(); },
 'lib-mus-open'(el) { S.coach.libMus = S.coach.libMus === el.dataset.id ? null : el.dataset.id; render(); },
 async 'lib-mus'(el) {
@@ -3076,9 +3168,8 @@ else if (t.matches('[data-pose]') && !S.photos.some((r) => r.week_start === curW
 else if (t.matches('[data-remark]') && S.run) S.drafts[S.run.psId + '#' + t.dataset.remark] = t.value;
 });
 async function saveLog(day) {
-const w = document.querySelector(`[data-log="w"][data-day="${day}"]`).value;
 const s = document.querySelector(`[data-log="s"][data-day="${day}"]`).value;
-const row = { student_id: S.me.id, log_date: day, fasting_weight: num(w), steps: num(s) == null ? null : Math.round(num(s)) };
+const row = { student_id: S.me.id, log_date: day, steps: num(s) == null ? null : Math.round(num(s)) };
 try { await q(sb.from('daily_logs').upsert(row, { onConflict: 'student_id,log_date' })); S.logs[day] = row; toast('Enregistré'); render(); } catch (e) { /* toast */ }
 }
 $app.addEventListener('submit', async (ev) => {
