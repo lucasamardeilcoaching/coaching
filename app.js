@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '8 décembre · 19 h 00';
+const APP_VERSION = '9 décembre · 17 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -146,6 +146,7 @@ sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) ||
 sb.from('bodyweights').select('day,weight').eq('student_id', S.me.id).order('day').then(({ data }) => { S.bw = data || []; render(); }).catch(() => { S.bw = []; });
 sb.from('checkins').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(20).then(({ data }) => { S.ci = data || []; render(); }).catch(() => { S.ci = []; });
 loadMotiv();
+sb.rpc('my_ex_muscles').then(({ data }) => { S.exMus = {}; (data || []).forEach((r) => { S.exMus[norm(r.name)] = r.muscles; }); render(); }).catch(() => null);
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
 const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
@@ -505,7 +506,7 @@ const avgW = ws.length ? fmt(ws.reduce((a, b) => a + b, 0) / ws.length, 1) + ' k
 const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
-${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="tag ${cls}">${k.status}</span></button>`; }).join('')}
+${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="row" style="gap:10px;align-items:center">${anaMini(s)}<span class="tag ${cls}">${k.status}</span></span></button>`; }).join('')}
 ${pushCard(true)}
 ${motivChip()}
 ${bwHome()}
@@ -529,6 +530,7 @@ return `<div class="screen">${brand(true)}
 ${S.sessions.length > 1 ? `<div class="chips">${S.sessions.map((s) => `<button class="chip" data-act="open-session" data-id="${s.id}" style="border:none;min-height:36px;${s.id === sess.id ? 'background:#B8A6FF;color:#120E24;font-weight:700' : ''}">${esc(s.name)}</button>`).join('')}</div>` : ''}
 <button class="btn primary" data-act="start" data-id="${sess.id}"><svg width="18" height="18" viewBox="0 0 24 24" fill="#120E24" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>${label}</button>
 ${sess.warm ? `<div class="card" style="padding:0;overflow:hidden"><button class="tap row between" data-act="warm" style="padding:14px 16px;min-height:48px"><span class="col"><span class="t-15 t-strong">${esc(sess.warm.title)}</span><span class="t-12 c-muted">${sess.warm.items.length} exercices · enchaîner sans repos</span></span><span class="t-13 c-lilac t-strong">${S.warmOpen ? 'Masquer' : 'Voir'}</span></button>${S.warmOpen ? `<div style="padding:0 16px 14px">${sess.warm.items.map((w) => `<div class="row between t-14" style="padding:8px 0;border-top:1px solid var(--line)"><span>${esc(w.name)}</span><span class="c-muted">${esc(w.dose)}</span></div>`).join('')}</div>` : ''}</div>` : ''}
+${anaCard(sess)}
 <span class="section-label">Au programme</span>
 ${sess.ex.map((e, i) => { const reps = [...new Set(e.lines.map((l) => l.reps).filter(Boolean))]; const sum = `${e.sets.filter((s) => !s.extra).length} série${e.sets.length > 1 ? 's' : ''}${reps.length ? ' · ' + reps.join(' / ') + ' reps' : ''}${e.rest ? ' · repos ' + e.rest : ''}`; return `<div class="card tight row" style="flex-direction:row"><span class="num-badge">${i + 1}</span><span class="col grow"><span class="t-15 t-strong">${esc(e.name)}</span><span class="t-12 c-muted">${esc(sum)}</span></span></div>`; }).join('')}
 </div>`;
@@ -705,6 +707,127 @@ toast('Image enregistrée');
 }
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
+}
+/* ----- planche anatomique ----- */
+const MUS = { pecs: 'Pectoraux', epaules: 'Épaules', biceps: 'Biceps', triceps: 'Triceps', avbras: 'Avant-bras', abdos: 'Abdos', obliques: 'Obliques', trapezes: 'Trapèzes', dorsaux: 'Dorsaux', lombaires: 'Lombaires', fessiers: 'Fessiers', quadris: 'Quadriceps', ischios: 'Ischios', adducteurs: 'Adducteurs', mollets: 'Mollets' };
+const MUS_RULES = [
+[/leg ?curl|curl jambe|nordic/, ['ischios'], ['mollets']],
+[/leg ?ext|extension jambe|sissy/, ['quadris'], []],
+[/face ?pull|oiseau|rear ?delt|reverse fly|arriere d.epaule/, ['epaules'], ['trapezes']],
+[/tirage menton|upright/, ['epaules', 'trapezes'], ['biceps']],
+[/shrug|haussement/, ['trapezes'], ['avbras']],
+[/pull ?over/, ['dorsaux'], ['pecs', 'triceps']],
+[/tirage vert|traction|pull ?up|chin ?up|pull ?down|lat ?pull/, ['dorsaux'], ['biceps', 'avbras']],
+[/tirage hor|row|rowing|tirage poitrine|tirage assis/, ['dorsaux', 'trapezes'], ['biceps', 'epaules']],
+[/e\.? ?lat|elevation.? lat|lateral raise/, ['epaules'], ['trapezes']],
+[/e\.? ?front|elevation.? front|front raise/, ['epaules'], []],
+[/ohp|militaire|overhead|shoulder press|developpe epaule|developpe assis|push press|arnold/, ['epaules'], ['triceps', 'trapezes']],
+[/fly|ecarte|pec ?deck|butterfly|cable cross/, ['pecs'], ['epaules']],
+[/bench|developpe couche|developpe incline|developpe decline|incline bp|chest ?press|pompe|push.?up|dips|floor press/, ['pecs'], ['epaules', 'triceps']],
+[/curl/, ['biceps'], ['avbras']],
+[/ext.{0,3} ?triceps|katana|carter|skull|barre front|kick ?back|triceps|pushdown|jm press/, ['triceps'], []],
+[/hip ?thrust|pont fessier|glute bridge|kickback fessier/, ['fessiers'], ['ischios']],
+[/rdl|sldl|jambes tendues|good ?morning|roumain/, ['ischios', 'fessiers'], ['lombaires']],
+[/deadlift|souleve de terre|sumo|\bdl\b/, ['fessiers', 'ischios', 'lombaires'], ['quadris', 'trapezes', 'avbras']],
+[/fente|bulgare|lunge|step ?up/, ['quadris', 'fessiers'], ['ischios', 'adducteurs']],
+[/squat|presse|leg press|hack|belt/, ['quadris', 'fessiers'], ['adducteurs', 'lombaires']],
+[/adducteur|adductor/, ['adducteurs'], []],
+[/abducteur|abductor/, ['fessiers'], []],
+[/mollet|calf|calves/, ['mollets'], []],
+[/back ?ext|hyperext|lombaire|banc a lombaire/, ['lombaires'], ['fessiers', 'ischios']],
+[/crunch|abdo|gainage|planche|plank|releve de jambe|leg raise|ab ?wheel|hollow|russian|pallof|woodchop/, ['abdos'], ['obliques']],
+[/oblique/, ['obliques'], ['abdos']],
+[/farmer|poignet|wrist|grip/, ['avbras'], ['trapezes']]
+];
+function musOf(name) {
+const k = norm(name || '');
+const lib = S.role === 'coach' ? (S.coach.lib || []).find((x) => norm(x.name) === k) : null;
+const ov = lib ? lib.muscles : (S.exMus || {})[k];
+if (ov && (ov.p || ov.s)) return { p: (ov.p || []).slice(), s: (ov.s || []).slice(), auto: false };
+for (const [re, p, sc] of MUS_RULES) if (re.test(k)) return { p: p.slice(), s: sc.slice(), auto: true };
+return { p: [], s: [], auto: true };
+}
+function musCount(items) {
+const out = {};
+items.forEach(({ name, n }) => { const m = musOf(name); m.p.forEach((x) => { const o = out[x] = out[x] || { p: 0, s: 0, ex: [] }; o.p += n; if (!o.ex.includes(name)) o.ex.push(name); }); m.s.forEach((x) => { const o = out[x] = out[x] || { p: 0, s: 0, ex: [] }; o.s += n; if (!o.ex.includes(name)) o.ex.push(name); }); });
+return out;
+}
+const ANA_F = [['b', '<ellipse cx="60" cy="17" rx="10" ry="12"/>'], ['b', '<rect x="55" y="27" width="10" height="9" rx="3"/>'],
+['trapezes', '<path d="M55 33 L43 42 L57 40Z"/>'], ['trapezes', '<path d="M65 33 L77 42 L63 40Z"/>'],
+['epaules', '<ellipse cx="38" cy="48" rx="8.5" ry="9"/>'], ['epaules', '<ellipse cx="82" cy="48" rx="8.5" ry="9"/>'],
+['pecs', '<path d="M59 42 L46 43 Q40 52 45 61 Q52 66 59 62Z"/>'], ['pecs', '<path d="M61 42 L74 43 Q80 52 75 61 Q68 66 61 62Z"/>'],
+['biceps', '<ellipse cx="34" cy="67" rx="5.5" ry="11"/>'], ['biceps', '<ellipse cx="86" cy="67" rx="5.5" ry="11"/>'],
+['avbras', '<path d="M29.5 80 Q25 93 26 108 L32 108 Q35 93 38 80Z"/>'], ['avbras', '<path d="M90.5 80 Q95 93 94 108 L88 108 Q85 93 82 80Z"/>'],
+['b', '<ellipse cx="29" cy="114" rx="4" ry="6"/>'], ['b', '<ellipse cx="91" cy="114" rx="4" ry="6"/>'],
+['abdos', '<rect x="52" y="65" width="16" height="39" rx="5"/>'],
+['obliques', '<path d="M50.5 65 Q43 71 44.5 86 Q46 98 50.5 104Z"/>'], ['obliques', '<path d="M69.5 65 Q77 71 75.5 86 Q74 98 69.5 104Z"/>'],
+['b', '<path d="M45 105 L75 105 L72 118 L60 123 L48 118Z"/>'],
+['quadris', '<path d="M45.5 113 Q39 136 43.5 166 Q49 172 55 166 Q56 141 56.5 121Z"/>'], ['quadris', '<path d="M74.5 113 Q81 136 76.5 166 Q71 172 65 166 Q64 141 63.5 121Z"/>'],
+['adducteurs', '<path d="M57.5 122 Q58.5 137 57.5 154 L59.6 154 L59.6 123Z"/>'], ['adducteurs', '<path d="M62.5 122 Q61.5 137 62.5 154 L60.4 154 L60.4 123Z"/>'],
+['b', '<ellipse cx="50" cy="175" rx="5" ry="5"/>'], ['b', '<ellipse cx="70" cy="175" rx="5" ry="5"/>'],
+['mollets', '<path d="M45 182 Q42 201 46 226 L52 226 Q55 201 55 182Z"/>'], ['mollets', '<path d="M75 182 Q78 201 74 226 L68 226 Q65 201 65 182Z"/>'],
+['b', '<ellipse cx="49" cy="232" rx="5.5" ry="4"/>'], ['b', '<ellipse cx="71" cy="232" rx="5.5" ry="4"/>']];
+const ANA_B = [['b', '<ellipse cx="60" cy="17" rx="10" ry="12"/>'], ['b', '<rect x="55" y="27" width="10" height="9" rx="3"/>'],
+['dorsaux', '<path d="M46.5 50 Q40 65 45.5 86 L58.5 98 L58.5 72Z"/>'], ['dorsaux', '<path d="M73.5 50 Q80 65 74.5 86 L61.5 98 L61.5 72Z"/>'],
+['trapezes', '<path d="M60 30 L43 43 L60 73 L77 43Z"/>'],
+['epaules', '<ellipse cx="38" cy="48" rx="8.5" ry="9"/>'], ['epaules', '<ellipse cx="82" cy="48" rx="8.5" ry="9"/>'],
+['triceps', '<ellipse cx="34" cy="67" rx="5.5" ry="11"/>'], ['triceps', '<ellipse cx="86" cy="67" rx="5.5" ry="11"/>'],
+['avbras', '<path d="M29.5 80 Q25 93 26 108 L32 108 Q35 93 38 80Z"/>'], ['avbras', '<path d="M90.5 80 Q95 93 94 108 L88 108 Q85 93 82 80Z"/>'],
+['b', '<ellipse cx="29" cy="114" rx="4" ry="6"/>'], ['b', '<ellipse cx="91" cy="114" rx="4" ry="6"/>'],
+['lombaires', '<rect x="51.5" y="88" width="17" height="16" rx="4"/>'],
+['fessiers', '<ellipse cx="51" cy="115" rx="9" ry="10"/>'], ['fessiers', '<ellipse cx="69" cy="115" rx="9" ry="10"/>'],
+['ischios', '<path d="M43.5 126 Q40.5 146 44.5 168 L55 168 Q57 146 58.5 127Z"/>'], ['ischios', '<path d="M76.5 126 Q79.5 146 75.5 168 L65 168 Q63 146 61.5 127Z"/>'],
+['b', '<ellipse cx="50" cy="175" rx="5" ry="4.5"/>'], ['b', '<ellipse cx="70" cy="175" rx="5" ry="4.5"/>'],
+['mollets', '<path d="M45 181 Q39.5 194 44.5 210 Q47.5 226 50.5 226 L53 226 Q56 205 55 181Z"/>'], ['mollets', '<path d="M75 181 Q80.5 194 75.5 210 Q72.5 226 69.5 226 L67 226 Q64 205 65 181Z"/>'],
+['b', '<ellipse cx="49" cy="232" rx="5.5" ry="4"/>'], ['b', '<ellipse cx="71" cy="232" rx="5.5" ry="4"/>']];
+const ANA_COL = ['rgba(244,242,251,.13)', 'rgba(184,166,255,.42)', 'rgba(184,166,255,.72)', '#B8A6FF'];
+function anaSvg(lv, o) {
+o = o || {};
+const zone = ([m, el], side) => {
+if (m === 'b') return el.replace('/>', ' fill="rgba(244,242,251,.07)"/>');
+const l = lv[m] || 0; const sel = o.sel === m;
+const attrs = ` fill="${ANA_COL[l]}"${sel ? ' stroke="#F4F2FB" stroke-width="1.4"' : ''}${o.mini ? '' : ` data-act="ana-sel" data-m="${m}" class="ana-z"`}><title>${MUS[m]}</title></`;
+return el.replace(/\/>$/, attrs + el.match(/^<(\w+)/)[1] + '>');
+};
+const abs = '<g stroke="rgba(11,9,24,.55)" stroke-width="0.9"><line x1="52" x2="68" y1="78" y2="78"/><line x1="52" x2="68" y1="91" y2="91"/><line x1="60" x2="60" y1="65" y2="104"/></g>';
+return `<svg class="ana-svg${o.mini ? ' mini' : ''}" viewBox="0 0 250 240" role="img" aria-label="Muscles travaillés, vue de face et de dos">
+<g>${ANA_F.map((z) => zone(z)).join('')}${abs}</g><g transform="translate(130 0)">${ANA_B.map((z) => zone(z)).join('')}</g>
+${o.mini ? '' : '<text x="60" y="239" text-anchor="middle" class="ana-lbl">Face</text><text x="190" y="239" text-anchor="middle" class="ana-lbl">Dos</text>'}</svg>`;
+}
+function sessItems(sess) { return sess.ex.map((e) => ({ name: e.name, n: e.sets.filter((x) => !x.extra).length || 1 })); }
+function levelsSess(cnt) { const lv = {}; Object.keys(cnt).forEach((m) => { lv[m] = cnt[m].p > 0 ? 3 : 1; }); return lv; }
+function anaMini(sess) { const cnt = musCount(sessItems(sess)); if (!Object.keys(cnt).length) return ''; return `<span class="ana-mini" aria-hidden="true">${anaSvg(levelsSess(cnt), { mini: true })}</span>`; }
+function anaLegend(cnt, heat) {
+const ms = Object.keys(cnt).sort((a, b) => cnt[b].p - cnt[a].p || cnt[b].s - cnt[a].s);
+const lvOf = (m) => (heat ? heat[m] : (cnt[m].p > 0 ? 3 : 1));
+return `<div class="ana-leg">${ms.map((m) => { const c = cnt[m]; const sel = S.anaSel === m; const sets = (v) => `${fmt(Math.round(v * 10) / 10)} série${v > 1 ? 's' : ''}`;
+return `<button class="ana-row ${sel ? 'on' : ''}" data-act="ana-sel" data-m="${m}" aria-expanded="${sel}"><span class="ana-dot" style="background:${ANA_COL[lvOf(m)]}"></span><span class="grow">${MUS[m]}</span><span class="c-muted">${c.p ? sets(c.p) + (c.s ? ` <small>(+${sets(c.s)} en soutien)</small>` : '') : 'en soutien'}</span></button>${sel ? `<div class="ana-ex">${c.ex.map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}`; }).join('')}</div>`;
+}
+function anaCard(sess) {
+const cnt = musCount(sessItems(sess)); if (!Object.keys(cnt).length) return '';
+return `<div class="card ana"><div class="row between"><h2>💪 Muscles travaillés</h2><span class="t-12 c-muted">Touche un muscle</span></div>
+${anaSvg(levelsSess(cnt), { sel: S.anaSel })}
+<div class="ana-key"><span><i style="background:${ANA_COL[3]}"></i>Travail principal</span><span><i style="background:${ANA_COL[1]}"></i>En soutien</span></div>
+${anaLegend(cnt)}</div>`;
+}
+function anaWeek(D, W) {
+let items = W.sets.filter((x) => !x.failed).map((x) => ({ name: x.exercise || '', n: 1 }));
+let planned = false;
+if (!items.length) { const ids = new Set(W.ps.map((p) => p.id)); items = (D.lines || []).filter((l) => ids.has(l.planned_session_id)).map((l) => ({ name: l.exercise, n: parseInt(l.sets, 10) || 1 })); planned = true; }
+const cnt = musCount(items); if (!Object.keys(cnt).length) return '';
+const heat = {}; Object.keys(cnt).forEach((m) => { const v = cnt[m].p + cnt[m].s / 2; heat[m] = cnt[m].p >= 10 ? 3 : (cnt[m].p >= 5 ? 2 : (v > 0 ? 1 : 0)); });
+const missing = ['pecs', 'dorsaux', 'epaules', 'quadris', 'ischios', 'fessiers'].filter((m) => !cnt[m] || !cnt[m].p);
+return `<div class="sd-line ana"><span class="t-14 t-strong">💪 Volume par muscle ${planned ? '(prévu)' : '(séries faites)'}</span>
+<div class="ana-week">${anaSvg(heat, { sel: S.anaSel })}<div class="grow">${anaLegend(cnt, heat)}</div></div>
+<span class="t-12 c-muted">Couleur : 10 séries ou plus en principal = foncé · 5 à 9 = moyen · moins = clair.${missing.length ? ` Pas de travail principal cette semaine pour : ${missing.map((m) => MUS[m].toLowerCase()).join(', ')}.` : ''}</span></div>`;
+}
+function musSummary(x) {
+const m = musOf(x.name); if (!m.p.length && !m.s.length) return '<span class="c-muted">à définir</span>';
+return `${m.p.map((v) => `<b>${MUS[v]}</b>`).join(', ')}${m.s.length ? `<span class="c-muted">${m.p.length ? ' · ' : ''}${m.s.map((v) => MUS[v]).join(', ')}</span>` : ''}${m.auto ? ' <span class="mus-auto">auto</span>' : ''}`;
+}
+function musEditor(x) {
+const m = musOf(x.name);
+return `<div class="mus-ed"><span class="t-12 c-muted">Clique sur un muscle pour passer de « — » à « en soutien » puis « principal ».</span><div class="mus-grid">${Object.keys(MUS).map((k) => { const st = m.p.includes(k) ? 2 : (m.s.includes(k) ? 1 : 0); return `<button class="mus-b s${st}" data-act="lib-mus" data-id="${x.id}" data-m="${k}">${MUS[k]}<small>${['—', 'soutien', 'principal'][st]}</small></button>`; }).join('')}</div>${m.auto ? '' : `<button class="link-btn" data-act="lib-mus-auto" data-id="${x.id}">Revenir au réglage automatique</button>`}</div>`;
 }
 /* ----- notifications sur le téléphone ----- */
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1845,16 +1968,18 @@ const libFind = (name) => (S.coach.lib || []).find((x) => norm(x.name) === norm(
 function viewLibrary() {
 const C = S.coach; const lib = C.lib || [];
 return `<div class="card">
-<div class="row between" style="flex-wrap:wrap;gap:8px"><span class="col"><h2>Bibliothèque d’exercices</h2><span class="t-12 c-muted">Quand tu choisis un de ces exercices dans un programme, tempo, repos, vidéo et « force » se remplissent tout seuls (seulement les cases vides).</span></span>
+<div class="row between" style="flex-wrap:wrap;gap:8px"><span class="col"><h2>Bibliothèque d’exercices</h2><span class="t-12 c-muted">Quand tu choisis un de ces exercices dans un programme, tempo, repos, vidéo et « force » se remplissent tout seuls (seulement les cases vides). Colonne « Muscles » : ce qui s’affiche sur la planche anatomique de l’élève. « auto » = déduit du nom ; clique pour corriger.</span></span>
 <span class="row" style="gap:8px"><button class="btn dark small" data-act="lib-import">Importer depuis mes programmes</button><button class="btn primary small" data-act="lib-add">+ Ajouter un exercice</button></span></div>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
-${lib.length ? `<div class="ed-table-wrap"><table class="ed-table lib-table"><thead><tr><th>Exercice</th><th>Type de série</th><th>Tempo</th><th>Repos</th><th>Vidéo</th><th>Force</th><th></th></tr></thead><tbody>
+${lib.length ? `<div class="ed-table-wrap"><table class="ed-table lib-table"><thead><tr><th>Exercice</th><th>Type de série</th><th>Tempo</th><th>Repos</th><th>Vidéo</th><th>Force</th><th>Muscles</th><th></th></tr></thead><tbody>
 ${lib.map((x) => `<tr><td><input class="ed-in ed-ex" data-ed="lib" data-id="${x.id}" data-f="name" value="${esc(x.name)}" aria-label="Nom"></td>
 <td><input class="ed-in" data-ed="lib" data-id="${x.id}" data-f="set_type" value="${esc(x.set_type || '')}" aria-label="Type de série"></td>
 <td>${edSelect(x, 'tempo', 'lib')}</td><td>${edSelect(x, 'rest', 'lib')}</td>
 <td><input class="ed-in" data-ed="lib" data-id="${x.id}" data-f="video_url" value="${esc(x.video_url || '')}" placeholder="lien" aria-label="Vidéo"></td>
 <td style="text-align:center"><input type="checkbox" data-ed="lib" data-id="${x.id}" data-f="is_strength" ${x.is_strength ? 'checked' : ''} aria-label="Force"></td>
-<td class="ed-acts"><button data-act="lib-del" data-id="${x.id}" aria-label="Supprimer">✕</button></td></tr>`).join('')}
+<td><button class="mus-sum" data-act="lib-mus-open" data-id="${x.id}" aria-label="Muscles de ${esc(x.name)}">${musSummary(x)}</button></td>
+<td class="ed-acts"><button data-act="lib-del" data-id="${x.id}" aria-label="Supprimer">✕</button></td></tr>
+${S.coach.libMus === x.id ? `<tr class="mus-edit"><td colspan="8">${musEditor(x)}</td></tr>` : ''}`).join('')}
 </tbody></table></div>` : '<p class="empty" style="margin:0">Ta bibliothèque est vide. Clique sur « Importer depuis mes programmes » pour la remplir avec les exercices que tu utilises déjà.</p>'}
 </div>`;
 }
@@ -2078,6 +2203,7 @@ ${W.form != null ? stat('Forme moy.', fmt(W.form, 1) + '/10', P && P.form != nul
 ${W.diff != null ? stat('Difficulté moy.', fmt(W.diff, 1) + '/10', P && P.diff != null ? delta(Math.round((W.diff - P.diff) * 10) / 10) : '') : ''}
 ${(() => { const b = wrBw(D); return b ? stat('Poids moy.', fmt(b.avg, 1) + ' kg', b.d ? `<em>${b.d > 0 ? '+' : ''}${fmt(b.d, 1)} kg</em>` : `<span class="c-muted">${b.n} pesée${b.n > 1 ? 's' : ''}</span>`) : ''; })()}
 </div>
+${anaWeek(D, W)}
 ${ups.length ? `<div class="sd-line"><span class="t-14 t-strong">📈 Progressions (${ups.length})</span>${ups.slice(0, 8).map((x) => row(x, 'up')).join('')}<span class="t-12 c-muted">Écart de 1RM estimé sur la meilleure série, par rapport à ${esc(D.prev.week_label)}.</span></div>` : (P ? '<div class="sd-line"><span class="t-14 t-strong">📈 Progressions</span><span class="t-13 c-muted">Pas de hausse sur la meilleure série cette semaine.</span></div>' : '')}
 ${downs.length ? `<div class="sd-line"><span class="t-14 t-strong">📉 En baisse (${downs.length})</span>${downs.slice(0, 6).map((x) => row(x, 'down')).join('')}</div>` : ''}
 <div class="sd-body"><span class="t-14 t-strong" style="margin-top:4px">Les séances</span>${sessHtml}</div>`);
@@ -2893,6 +3019,19 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 'push-on'(el) { pushEnable(el); },
 'push-off'() { pushDisable(); },
 'push-later'() { store.set('lac_push_hide_' + S.me.id, 1); render(); },
+'ana-sel'(el) { S.anaSel = S.anaSel === el.dataset.m ? null : el.dataset.m; render(); },
+'lib-mus-open'(el) { S.coach.libMus = S.coach.libMus === el.dataset.id ? null : el.dataset.id; render(); },
+async 'lib-mus'(el) {
+const x = (S.coach.lib || []).find((r) => r.id === el.dataset.id); if (!x) return;
+const cur = musOf(x.name); const m = el.dataset.m; const st = cur.p.includes(m) ? 2 : (cur.s.includes(m) ? 1 : 0); const nx = (st + 1) % 3;
+const p = cur.p.filter((v) => v !== m), sc = cur.s.filter((v) => v !== m); if (nx === 2) p.push(m); if (nx === 1) sc.push(m);
+const val = { p, s: sc }; const prev = x.muscles; x.muscles = val; render();
+try { await q(sb.from('exercises').update({ muscles: val }).eq('id', x.id)); } catch (e) { x.muscles = prev; render(); }
+},
+async 'lib-mus-auto'(el) {
+const x = (S.coach.lib || []).find((r) => r.id === el.dataset.id); if (!x) return; const prev = x.muscles; x.muscles = null; render();
+try { await q(sb.from('exercises').update({ muscles: null }).eq('id', x.id)); toast('Muscles remis en automatique'); } catch (e) { x.muscles = prev; render(); }
+},
 'month-share'(el) { shareMonth(el, el.dataset.m); },
 'calc-toggle'(el) { S.calcOpen = S.calcOpen === el.dataset.k ? null : el.dataset.k; render(); },
 'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },

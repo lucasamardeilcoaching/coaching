@@ -409,3 +409,24 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .badge-v{font-size:10.5px;color:#8F89AC}
 
 .push-card{border-color:rgba(184,166,255,.45);gap:8px}
+
+.ana{gap:10px}
+.ana-svg{width:100%;max-width:330px;align-self:center;display:block}
+.ana-svg .ana-z{cursor:pointer;transition:fill .15s}
+.ana-svg .ana-lbl{font-size:10px;fill:#8F89AC;font-family:Inter,sans-serif}
+.ana-mini{display:block;width:58px;flex:none}.ana-svg.mini{width:58px}
+.ana-key{display:flex;gap:14px;justify-content:center;font-size:12px;color:#A9A3C4}.ana-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.ana-leg{display:flex;flex-direction:column}
+.ana-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;border-top:1px solid rgba(184,166,255,.1);color:#F4F2FB;font:inherit;font-size:14px;padding:9px 2px;text-align:left;cursor:pointer;min-height:40px}
+.ana-row.on{color:#B8A6FF}.ana-row small{font-size:11px}
+.ana-dot{width:12px;height:12px;border-radius:4px;flex:none}
+.ana-ex{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 10px 22px}
+.ana-week{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}.ana-week .ana-svg{width:300px;flex:none}
+.mus-sum{background:none;border:1px dashed rgba(184,166,255,.3);border-radius:8px;color:#F4F2FB;font:inherit;font-size:12px;padding:5px 8px;text-align:left;cursor:pointer;line-height:1.35;width:100%}
+.mus-sum b{font-weight:700}.mus-auto{font-size:10px;color:#8F89AC;border:1px solid rgba(184,166,255,.25);border-radius:6px;padding:0 4px}
+.lib-table{min-width:980px}.lib-table th:nth-child(7){width:240px}.lib-table th:nth-child(8){width:40px}
+.mus-ed{display:flex;flex-direction:column;gap:8px;padding:6px 0 10px}
+.mus-grid{display:flex;flex-wrap:wrap;gap:6px}
+.mus-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 10px;border-radius:10px;border:1px solid rgba(184,166,255,.2);background:rgba(184,166,255,.05);color:#C9C3E3;font:inherit;font-size:13px;cursor:pointer}
+.mus-b small{font-size:10.5px;color:#8F89AC}
+.mus-b.s1{background:rgba(184,166,255,.22);color:#F4F2FB}.mus-b.s2{background:#B8A6FF;color:#120E24;border-color:#B8A6FF}.mus-b.s2 small{color:#3A2A6A}
