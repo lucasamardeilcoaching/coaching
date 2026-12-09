@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 22 h 30';
+const APP_VERSION = '9 décembre · 23 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -227,7 +227,7 @@ if (s.doneRow && !S.vals[s.key]) S.vals[s.key] = { kg: s.doneRow.load_kg == null
 }
 async function loadLogs() {
 const days = weekDays();
-const rows = await q(sb.from('daily_logs').select('log_date,fasting_weight,steps').eq('student_id', S.me.id).gte('log_date', days[0].iso).lte('log_date', days[6].iso), true).catch(() => []);
+const rows = await q(sb.from('daily_logs').select('log_date,fasting_weight,steps,steps_synced_at').eq('student_id', S.me.id).gte('log_date', days[0].iso).lte('log_date', days[6].iso), true).catch(() => []);
 S.logs = {}; (rows || []).forEach((r) => { S.logs[r.log_date] = r; });
 }
 function weekDays() {
@@ -470,6 +470,7 @@ case 'compte': body = viewCompte(); break;
 case 'records': body = viewRecords(); break;
 case 'photos': body = viewPhotos(); break;
 case 'checkin': body = viewCheckin(); break;
+case 'sante': body = viewSante(); break;
 default: body = viewAccueil();
 }
 return oqBanner() + body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home], ['semaine', 'Semaine', ICON.week], ['seance', 'Séance', ICON.lift], ['progres', 'Progrès', ICON.prog], ['checkin', 'Check-in', ICON.clip, ciDue() ? '!' : ''], ['messages', 'Messages', ICON.chat, unread || '']]);
@@ -502,6 +503,7 @@ return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="row" style="gap:10px;align-items:center">${anaMini(s)}<span class="tag ${cls}">${k.status}</span></span></button>`; }).join('')}
 <div class="card"><h2>Pas de la semaine</h2><span class="t-12 c-muted">Ton poids se note maintenant sur l’accueil (pesée à jeun du matin).</span>
+${stepsSyncLine()}
 <div class="log-head steps"><span>Jour</span><span>Pas</span></div>
 ${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row steps ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
 <div class="row between" style="border-top:1px solid var(--line);padding-top:10px"><span class="t-14 c-muted">Moyenne de la semaine</span><span class="t-14 t-strong">${avgS}</span></div>
@@ -696,6 +698,38 @@ toast('Image enregistrée');
 }
 } catch (e) { console.error(e); toast('Impossible de créer l’image, réessaie.', true); }
 el.disabled = false;
+}
+/* ----- pas : synchro avec l'app Santé (raccourci iPhone) ----- */
+const STEPS_FN = 'https://bqqzplmhiddceseteeud.supabase.co/functions/v1/steps';
+const stepsUrl = () => (S.stepsToken ? `${STEPS_FN}?t=${S.stepsToken}&s=` : '');
+function stepsSyncLine() {
+const last = Object.values(S.logs || {}).map((r) => r.steps_synced_at).filter(Boolean).sort().pop();
+if (last && Date.now() - new Date(last) < 3 * 864e5) return `<button class="tap row between sync-ok" data-act="go" data-to="sante"><span class="t-13">📲 Synchronisé avec Santé ✓ <span class="c-muted">· dernier envoi ${dtFr(last)}</span></span><span class="c-muted">›</span></button>`;
+return `<button class="btn dark small" data-act="go" data-to="sante" style="align-self:flex-start">📲 Remplir automatiquement avec l’app Santé (iPhone)</button>`;
+}
+function viewSante() {
+if (S.stepsToken === undefined) { S.stepsToken = null; sb.rpc('my_steps_token').then(({ data }) => { S.stepsToken = data || ''; render(); }).catch(() => { S.stepsToken = ''; render(); }); }
+const url = stepsUrl();
+const st = (n, t, b) => `<div class="sante-st"><span class="sante-n">${n}</span><div class="col grow"><span class="t-15 t-strong">${t}</span><span class="t-14 sante-b">${b}</span></div></div>`;
+return `<div class="screen">
+<button class="link-btn c-muted" data-act="go" data-to="semaine" style="align-self:flex-start">‹ Retour à ma semaine</button>
+<div class="head"><span class="kicker">iPhone · 5 minutes, une seule fois</span><h1 class="lg">Tes pas depuis l’app Santé</h1><span class="sub">Un raccourci envoie chaque soir tes pas du jour à l’appli. Ensuite, tu n’as plus rien à faire.</span></div>
+<div class="card"><h2>1. Ton lien personnel</h2><span class="t-13 c-muted">Il ne sert qu’à envoyer tes pas. Ne le partage pas.</span>
+${url ? `<input class="input" id="sante-url" readonly value="${esc(url)}" aria-label="Ton lien personnel"><button class="btn primary" data-act="sante-copy">Copier mon lien</button>` : '<p class="empty" style="margin:0">Chargement de ton lien…</p>'}</div>
+<div class="card sante"><h2>2. Crée le raccourci</h2>
+${st(1, 'Ouvre l’app Raccourcis', 'Onglet <b>Raccourcis</b>, touche <b>+</b> en haut à droite. Renomme-le <b>« Pas coaching »</b>.')}
+${st(2, 'Ajoute « Rechercher des échantillons de santé »', 'Touche <b>Type</b> et choisis <b>Nombre de pas</b>. Ajoute le filtre <b>Date de début</b> → <b>est aujourd’hui</b>. Mets <b>Grouper par</b> sur <b>Jour</b>.')}
+${st(3, 'Ajoute « Calculer des statistiques »', 'Choisis <b>Somme</b> des <b>Échantillons de santé</b>.')}
+${st(4, 'Ajoute « Obtenir le contenu de l’URL »', 'Touche <b>URL</b> et colle ton lien. Place le curseur tout à la fin, juste après <b>s=</b>, et touche la variable <b>Statistiques</b> au-dessus du clavier.')}
+${st(5, 'Teste', 'Touche <b>▶︎</b> en bas et autorise l’accès à Santé. Tu dois voir « OK … pas enregistrés ✅ ».')}
+</div>
+<div class="card sante"><h2>3. Rends-le automatique</h2>
+${st(1, 'Onglet Automatisation', 'Touche <b>+</b> (ou <b>Nouvelle automatisation</b>), puis <b>Heure de la journée</b>.')}
+${st(2, 'Tous les soirs à 22 h', 'Choisis <b>22:00</b>, <b>Quotidien</b>, et coche <b>Exécuter immédiatement</b>.')}
+${st(3, 'Choisis ton raccourci', 'Sélectionne <b>« Pas coaching »</b>. C’est fini !')}
+</div>
+<div class="card flat"><span class="t-13 c-muted" style="line-height:1.5">Bon à savoir : si ton téléphone est éteint à 22 h, les pas de ce jour-là ne partent pas. Tu peux toujours les noter à la main dans « Pas de la semaine ». Tu peux aussi lancer le raccourci toi-même à tout moment : il met à jour les pas du jour.</span></div>
+</div>`;
 }
 /* ----- accueil : à faire aujourd'hui ----- */
 function todayCard(nx, allDone) {
@@ -3103,6 +3137,10 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 'push-on'(el) { pushEnable(el); },
 'push-off'() { pushDisable(); },
 'push-later'() { store.set('lac_push_hide_' + S.me.id, 1); render(); },
+async 'sante-copy'() {
+const v = stepsUrl(); if (!v) return;
+try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch (e) { const i = document.getElementById('sante-url'); if (i) { i.select(); document.execCommand('copy'); toast('Lien copié ✓'); } }
+},
 'onb-next'() { S.onb = Math.min(3, (S.onb || 0) + 1); render(); },
 'onb-prev'() { S.onb = Math.max(0, (S.onb || 0) - 1); render(); },
 'onb-done'() { store.set('lac_onb_' + S.me.id, 1); S.onb = null; if (S.myAth && !S.myAth.student_filled_at) { S.screen = 'compte'; toast('Dernière étape : ta fiche athlète 📝'); } render(); window.scrollTo(0, 0); },

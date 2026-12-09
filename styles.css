@@ -449,3 +449,10 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .watch{gap:4px}.watch.ok{flex-direction:row}
 .watch-it{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(184,166,255,.12)}
 .watch-ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;font-size:16px}
+
+.sync-ok{width:100%;background:rgba(93,202,165,.1);border:1px solid rgba(93,202,165,.3);border-radius:10px;padding:8px 10px;color:#9FE3BC;font:inherit;text-align:left}
+.sante{gap:4px}
+.sante-st{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(184,166,255,.12)}
+.sante-n{width:26px;height:26px;border-radius:50%;background:#B8A6FF;color:#120E24;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.sante-b{color:#C9C3E3;line-height:1.5}.sante-b b{color:#F4F2FB}
+#sante-url{font-size:12px}
