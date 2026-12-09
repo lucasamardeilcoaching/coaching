@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 21 h 30';
+const APP_VERSION = '9 décembre · 22 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -712,10 +712,10 @@ else it.push({ done: false, t: 'Pesée à jeun <span class="c-muted" style="font
 if (S.ci) {
 const wk = ciTarget(); const done = S.ci.some((x) => x.week_start === wk);
 if (wk !== curWeek() && !done) it.push({ done: false, t: 'Check-in de la semaine dernière', sub: 'En retard, 30 secondes', go: 'checkin' });
-else if (dow >= 4) it.push(done ? { done: true, t: 'Check-in de la semaine' } : { done: false, t: 'Check-in de la semaine', sub: 'C’est la fin de semaine, 30 secondes', go: 'checkin' });
+else if (dow === 6) it.push(done ? { done: true, t: 'Check-in de la semaine' } : { done: false, t: 'Check-in de la semaine', sub: 'C’est dimanche, 30 secondes', go: 'checkin' });
 }
-if (S.photos && dow >= 4) { const n = S.photos.filter((r) => r.week_start === curWeek()).length; it.push(n >= 6 ? { done: true, t: 'Bilan photo de la semaine' } : { done: false, t: 'Bilan photo de la semaine', sub: `${n} / 6 photos`, go: 'photos' }); }
-if (S.meas && !S.meas.some((m) => m.month === curMonth())) it.push({ done: false, t: `Mensurations de ${monthFr(curMonth()).split(' ')[0]}`, sub: `Une fois par mois, avant le ${lastDayFr()}`, go: 'progres' });
+if (S.photos && dow === 6) { const n = S.photos.filter((r) => r.week_start === curWeek()).length; it.push(n >= 6 ? { done: true, t: 'Bilan photo de la semaine' } : { done: false, t: 'Bilan photo de la semaine', sub: `${n} / 6 photos`, go: 'photos' }); }
+if (S.meas && !S.meas.some((m) => m.month === curMonth())) it.push({ done: false, t: `Mensurations de ${monthFr(curMonth()).split(' ')[0]}`, sub: new Date().getDate() <= 7 ? 'C’est le début du mois : 2 minutes' : 'À faire dès que possible (prévu en début de mois)', go: 'progres' });
 if (S.myAth && !S.myAth.student_filled_at) it.push({ done: false, t: 'Ta fiche athlète', sub: '1 minute, une seule fois', go: 'compte' });
 const ps = S.me ? pushStatus() : 'unsupported';
 if ((ps === 'off' || ps === 'ios-install') && !store.get('lac_push_hide_' + S.me.id)) it.push({ done: false, t: 'Activer les notifications', sub: ps === 'ios-install' ? 'Sur iPhone : installe d’abord l’appli' : 'Programme prêt, messages, rappels', ...(ps === 'off' ? { btn: '<button class="btn dark small" data-act="push-on">Activer</button>' } : { go: 'compte' }) });
@@ -734,7 +734,7 @@ const i = S.onb || 0; const ps = pushStatus();
 const P = [
 { e: '👋', t: 'Bienvenue dans ton appli', b: '<p>Ici tu retrouves ton programme chaque semaine, tu notes tes séances et tu suis tes progrès.</p><p>Lucas voit tout ce que tu notes et adapte ton suivi.</p>' },
 { e: '🏋️', t: 'Pendant la séance', b: '<ul><li>Lance ta séance depuis l’accueil</li><li>Note la charge et les répétitions de chaque série, puis valide ✓</li><li>Le chrono de repos démarre tout seul</li><li>« Disques & échauffement » t’aide à charger la barre</li></ul>' },
-{ e: '🗓️', t: 'Ta routine', b: '<ul><li>⚖️ Pèse-toi le matin à jeun, le plus souvent possible</li><li>🗒️ Le vendredi : ton check-in (sommeil, stress, nutrition, énergie)</li><li>📸 Une fois par semaine : ton bilan photo</li><li>📏 Une fois par mois : tes mensurations</li></ul><p>Tout est rappelé dans « À faire aujourd’hui » sur l’accueil.</p>' },
+{ e: '🗓️', t: 'Ta routine', b: '<ul><li>⚖️ Pèse-toi le matin à jeun, le plus souvent possible</li><li>🗒️ Le dimanche : ton check-in (sommeil, stress, nutrition, énergie)</li><li>📸 Le dimanche : ton bilan photo</li><li>📏 Chaque début de mois : tes mensurations</li></ul><p>Tout est rappelé dans « À faire aujourd’hui » sur l’accueil.</p>' },
 { e: '🔔', t: 'Reste au courant', b: `<p>Active les notifications pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in.</p>${ps === 'off' ? '<button class="btn dark" data-act="push-on" style="width:100%">Activer les notifications</button>' : (ps === 'on' ? '<p class="c-lilac">Notifications activées ✓</p>' : (ps === 'ios-install' ? '<p class="t-13 c-muted">Sur iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil », et ouvre l’appli depuis l’icône.</p>' : ''))}` }
 ];
 const p = P[i];
@@ -939,11 +939,11 @@ function pushCard(home) {
 if (!S.me) return ''; const st = pushStatus();
 if (home && (st === 'on' || st === 'unsupported' || st === 'denied' || store.get('lac_push_hide_' + S.me.id))) return '';
 const later = home ? '<button class="link-btn c-muted" data-act="push-later">Plus tard</button>' : '';
-if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappel du check-in le vendredi.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
+if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappel du check-in le dimanche.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
 if (st === 'ios-install') return `<div class="card push-card"><span class="t-14 t-strong">🔔 Reçois les notifications sur ton iPhone</span><span class="t-13" style="line-height:1.5">Sur iPhone, il faut d’abord installer l’appli : dans Safari, touche <strong>Partager</strong> (le carré avec la flèche ⬆️), puis <strong>« Sur l’écran d’accueil »</strong>. Ouvre ensuite l’appli depuis sa nouvelle icône et reviens ici.</span>${later}</div>`;
 if (st === 'denied') return '<div class="card"><span class="t-14 t-strong">🔕 Notifications bloquées</span><span class="t-13 c-muted">Pour les recevoir, autorise-les pour cette appli dans les réglages de ton téléphone.</span></div>';
 if (st === 'unsupported') return home ? '' : '<div class="card"><span class="t-14 t-strong">🔕 Notifications indisponibles</span><span class="t-13 c-muted">Ce navigateur ne gère pas les notifications. Sur Android, utilise Chrome ; sur iPhone, installe l’appli sur l’écran d’accueil.</span></div>';
-return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in le vendredi.</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
+return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in le dimanche.</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
 const d = e.data || {}; if (!d.nav || S.role !== 'student') return;
@@ -1222,12 +1222,12 @@ return curWeek();
 }
 function ciDue() {
 if (!S.ci) return false; const dow = (new Date().getDay() + 6) % 7; const wk = ciTarget();
-return !S.ci.some((x) => x.week_start === wk) && (wk !== curWeek() || dow >= 4);
+return !S.ci.some((x) => x.week_start === wk) && (wk !== curWeek() || dow === 6);
 }
 function ciCard(onlyDue) {
 if (!S.ci) return ''; const due = ciDue(); if (onlyDue && !due) return '';
 const done = S.ci.some((x) => x.week_start === ciTarget());
-return `<button class="tap card row ${due ? 'ci-due' : ''}" data-act="go" data-to="checkin" style="flex-direction:row;min-height:56px">${svg(ICON.clip, 22, due ? '#FFD666' : '#B8A6FF')}<span class="col grow"><span class="t-14 t-strong">Check-in de la semaine</span><span class="t-13 c-muted">${done ? 'Validé ✓' : (due ? (ciTarget() !== curWeek() ? 'En retard : valide celui de la semaine dernière' : 'C’est la fin de semaine, à valider') : 'À valider en fin de semaine')}</span></span><span class="c-lilac">→</span></button>`;
+return `<button class="tap card row ${due ? 'ci-due' : ''}" data-act="go" data-to="checkin" style="flex-direction:row;min-height:56px">${svg(ICON.clip, 22, due ? '#FFD666' : '#B8A6FF')}<span class="col grow"><span class="t-14 t-strong">Check-in de la semaine</span><span class="t-13 c-muted">${done ? 'Validé ✓' : (due ? (ciTarget() !== curWeek() ? 'En retard : valide celui de la semaine dernière' : 'C’est dimanche, à valider') : 'À valider le dimanche')}</span></span><span class="c-lilac">→</span></button>`;
 }
 function viewCheckin() {
 if (!S.ci) return '<div class="screen"><p class="empty">Chargement…</p></div>';
@@ -1235,7 +1235,7 @@ const wk = ciTarget(); const dow = (new Date().getDay() + 6) % 7;
 const c = S.ci.find((x) => x.week_start === wk); const hist = S.ci.filter((x) => x.week_start !== wk).slice(0, 6);
 return `<div class="screen">
 <div class="head"><span class="kicker">Check-in</span><h1 class="lg">Check-in de la semaine</h1><span class="sub">${weekLabel(wk)}</span></div>
-${!c ? `<div class="card flat ${ciDue() ? 'ci-due' : ''}"><span class="t-14" style="line-height:1.5">${wk !== curWeek() ? '⏰ Tu n’as pas validé le check-in de la semaine dernière. Fais-le maintenant, ça prend 30 secondes.' : (dow >= 4 ? '🗓️ C’est la fin de semaine : prends 30 secondes pour faire le point et valider ton check-in.' : '🗓️ À valider en fin de semaine (à partir de vendredi). Tu peux déjà le remplir si tu veux.')}</span></div>` : ''}
+${!c ? `<div class="card flat ${ciDue() ? 'ci-due' : ''}"><span class="t-14" style="line-height:1.5">${wk !== curWeek() ? '⏰ Tu n’as pas validé le check-in de la semaine dernière. Fais-le maintenant, ça prend 30 secondes.' : (dow === 6 ? '🗓️ C’est dimanche : prends 30 secondes pour faire le point et valider ton check-in.' : '🗓️ À valider le dimanche. Tu peux déjà le remplir si tu veux.')}</span></div>` : ''}
 ${viewCheckinForm(wk)}
 ${hist.length ? `<div class="card"><h2>Mes check-ins précédents</h2>${hist.map((r) => `<div class="ci-hist"><span class="t-13 t-strong">${dayShort(r.week_start)}</span><span class="ci-pills">${CI.map(([k, l]) => `<span class="ci-pill" style="--h:${Math.round(((r[k] || 1) - 1) * 13)}">${l} ${r[k] || '—'}</span>`).join('')}</span>${r.comment ? `<span class="t-12 c-muted">${esc(r.comment)}</span>` : ''}</div>`).join('')}</div>` : ''}
 </div>`;
