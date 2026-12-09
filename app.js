@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 22 h 00';
+const APP_VERSION = '9 décembre · 22 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -700,7 +700,9 @@ el.disabled = false;
 /* ----- accueil : à faire aujourd'hui ----- */
 function todayCard(nx, allDone) {
 const it = []; const dow = (new Date().getDay() + 6) % 7; const today = isoDay(new Date());
-if (!S.run) {
+const doneToday = S.sessions.filter((x) => { const d = S.done[x.id]; return d && d.performed_at && isoDay(new Date(d.performed_at)) === today && (d.duration_s != null || sessStats(x).status === 'Fait'); });
+if (!S.run && doneToday.length) it.push({ done: true, t: `Séance du jour : ${doneToday.map((x) => esc(x.name)).join(' + ')}` });
+else if (!S.run) {
 if (nx) it.push({ done: false, t: `Séance : ${esc(nx.name)}`, sub: `${nx.ex.length} exercices · ${nx.setsTotal} séries${sessStats(nx).status === 'En cours' ? ' · à terminer' : ''}`, btn: `<button class="btn primary small" data-act="open-session" data-id="${nx.id}">${sessStats(nx).status === 'En cours' ? 'Reprendre' : 'Lancer'}</button>` });
 else if (allDone) it.push({ done: true, t: 'Toutes tes séances de la semaine' });
 }
