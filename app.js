@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '9 décembre · 23 h 15';
+const APP_VERSION = '13 décembre · 16 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -147,6 +147,7 @@ sb.rpc('my_athlete_profile').then(({ data }) => { S.myAth = (data && data[0]) ||
 sb.from('bodyweights').select('day,weight').eq('student_id', S.me.id).order('day').then(({ data }) => { S.bw = data || []; render(); }).catch(() => { S.bw = []; });
 sb.from('checkins').select('*').eq('student_id', S.me.id).order('week_start', { ascending: false }).limit(20).then(({ data }) => { S.ci = data || []; render(); }).catch(() => { S.ci = []; });
 loadMotiv();
+loadRecapBgSetting();
 sb.rpc('my_ex_muscles').then(({ data }) => { S.exMus = {}; (data || []).forEach((r) => { S.exMus[norm(r.name)] = r.muscles; }); render(); }).catch(() => null);
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
@@ -583,7 +584,7 @@ const ex = b.exTon || [];
 const max = Math.max(1, ...ex.map((x) => x.ton));
 return `<div class="screen">
 <div class="recap" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
-<img class="recap-bg" src="recap-bg.jpg" alt="">
+<img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
 <div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
@@ -610,11 +611,47 @@ function exTonnage(sess) {
 return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.doneRow ? (num(s.doneRow.load_kg) || 0) * (s.doneRow.reps || 0) : 0), 0) }))
 .filter((x) => x.ton > 0).sort((a, b) => b.ton - a.ton).slice(0, 5);
 }
-let recapBgImg = null;
+let recapBgImg = null, recapBgFor = null;
+const recapBgSrc = () => (S.recapBg && S.recapBg.recap_bg_url) || 'recap-bg.jpg';
 function loadRecapBg() {
-if (recapBgImg) return Promise.resolve(recapBgImg);
-return new Promise((res) => { const i = new Image(); i.onload = () => { recapBgImg = i; res(i); }; i.onerror = () => res(null); i.src = 'recap-bg.jpg'; });
+const src = recapBgSrc();
+if (recapBgImg && recapBgFor === src) return Promise.resolve(recapBgImg);
+return new Promise((res) => {
+const i = new Image(); if (/^https?:/.test(src)) i.crossOrigin = 'anonymous';
+i.onload = () => { recapBgImg = i; recapBgFor = src; res(i); };
+i.onerror = () => { if (src !== 'recap-bg.jpg') { const j = new Image(); j.onload = () => { recapBgImg = j; recapBgFor = src; res(j); }; j.onerror = () => res(null); j.src = 'recap-bg.jpg'; } else res(null); };
+i.src = src;
+});
 }
+async function loadRecapBgSetting() { try { const { data } = await sb.from('coach_settings').select('recap_bg_url,recap_bg_path').limit(1).maybeSingle(); S.recapBg = data || null; } catch (e) { S.recapBg = null; } }
+function viewRecapBgCard() {
+const custom = S.recapBg && S.recapBg.recap_bg_url;
+return `<div class="card"><h2>📸 Photo du récap de séance</h2>
+<span class="t-13 c-muted">C’est l’image en fond du récap que tes élèves voient en fin de séance et partagent (et de leur récap du mois). Change-la quand tu veux : elle est mise à jour pour tous tes élèves.</span>
+<div class="bg-prev"><img src="${esc(recapBgSrc())}" alt="Photo actuelle du récap"><span class="bg-tag">${custom ? 'Ta photo' : 'Photo d’origine'}</span></div>
+<span class="t-12 c-muted">Conseil : une photo verticale, le sujet dans le haut de l’image (le bas est recouvert par les chiffres de la séance).</span>
+<div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn primary small" style="cursor:pointer">Changer la photo<input type="file" accept="image/*" data-bg-file hidden></label>${custom ? '<button class="btn dark small" data-act="bg-reset">Remettre la photo d’origine</button>' : ''}</div>
+</div>`;
+}
+async function uploadRecapBg(file) {
+if (!file || !/^image\//.test(file.type)) { toast('Choisis une image.', true); return; }
+toast('Envoi de la photo…');
+try {
+const bmp = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u; });
+const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.86));
+const uid = S.user.id; const path = `${uid}/recap-${Date.now()}.jpg`;
+const up = await sb.storage.from('branding').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (up.error) throw up.error;
+const url = sb.storage.from('branding').getPublicUrl(path).data.publicUrl;
+const old = S.recapBg && S.recapBg.recap_bg_path;
+await q(sb.from('coach_settings').upsert({ coach_id: uid, recap_bg_url: url, recap_bg_path: path, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' }));
+S.recapBg = { recap_bg_url: url, recap_bg_path: path }; recapBgImg = null;
+if (old && old !== path) sb.storage.from('branding').remove([old]).catch(() => null);
+toast('Nouvelle photo du récap enregistrée ✓'); render();
+} catch (e) { console.error(e); toast('Impossible d’envoyer la photo, réessaie.', true); }
+}
+document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-bg-file]') && t.files && t.files[0]) { uploadRecapBg(t.files[0]); t.value = ''; } });
 async function drawRecap() {
 const b = S.bilan; const W = 1080, H = 1920, M = 72;
 const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
@@ -1473,6 +1510,7 @@ ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <div class="err" id="cp-err" role="alert"></div>
 <button class="btn primary" type="submit">Enregistrer</button>
 </form>
+${S.role === 'coach' ? viewRecapBgCard() : ''}
 ${S.role === 'coach' ? `<div class="card"><h2>Progression des charges</h2><p class="empty" style="margin:0">Dans l’éditeur, la charge proposée augmente de ce pas quand l’élève a fait le haut de la fourchette sur toutes ses séries, sans échec et sans dépasser l’effort prévu. Sinon, elle reste identique.</p><label class="field">Pas de progression<select class="input" data-step="1">${[1, 1.25, 2, 2.5, 5].map((v) => `<option value="${v}" ${Number(S.coach.me && S.coach.me.load_step) === v ? 'selected' : ''}>${fmt(v)} kg</option>`).join('')}</select></label></div>` : ''}
 <p class="t-12 c-muted" style="text-align:center;margin:0">Version de l’app : ${APP_VERSION}</p>
 <div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
@@ -2821,7 +2859,7 @@ try { await q(sb.from('coaches').update({ load_step: step }).eq('id', C.me.id));
 }
 /* ---------- données coach ---------- */
 async function loadCoach() {
-const C = S.coach;
+const C = S.coach; loadRecapBgSetting().then(render);
 const [stus, rems, sess, msgs] = await Promise.all([
 q(sb.from('students').select('id,nickname,first_name,effort_scale').order('nickname')),
 q(sb.from('v_coach_remarks').select('*').order('created_at', { ascending: false }).limit(30), true).catch(() => []),
@@ -3141,6 +3179,12 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 async 'sante-copy'() {
 const v = stepsUrl(); if (!v) return;
 try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch (e) { const i = document.getElementById('sante-url'); if (i) { i.select(); document.execCommand('copy'); toast('Lien copié ✓'); } }
+},
+async 'bg-reset'() {
+const old = S.recapBg && S.recapBg.recap_bg_path;
+try { await q(sb.from('coach_settings').upsert({ coach_id: S.user.id, recap_bg_url: null, recap_bg_path: null, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' })); } catch (e) { return; }
+if (old) sb.storage.from('branding').remove([old]).catch(() => null);
+S.recapBg = null; recapBgImg = null; toast('Photo d’origine remise ✓'); render();
 },
 'onb-next'() { S.onb = Math.min(3, (S.onb || 0) + 1); render(); },
 'onb-prev'() { S.onb = Math.max(0, (S.onb || 0) - 1); render(); },
