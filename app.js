@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 16 h 45';
+const APP_VERSION = '13 décembre · 16 h 55';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2297,7 +2297,7 @@ const cur = pss.filter((x) => x.program_id === prog.id);
 const lines = S.role === 'coach' && cur.length ? await q(sb.from('planned_lines').select('*').in('session_id', cur.map((x) => x.id)), true).catch(() => []) : [];
 const curIds = new Set(cur.map((x) => x.id)); const days = dss.filter((d) => curIds.has(d.planned_session_id) && d.performed_at).map((d) => isoDay(new Date(d.performed_at))).sort();
 let wkStart = null, bw = [];
-if (days.length) { const d0 = new Date(days[0] + 'T12:00:00'); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7)); wkStart = isoDay(d0); const from = new Date(d0); from.setDate(from.getDate() - 7); const to = new Date(d0); to.setDate(to.getDate() + 6);
+if (days.length) { const cnt = {}; days.forEach((x) => { const t = new Date(x + 'T12:00:00'); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); const k = isoDay(t); cnt[k] = (cnt[k] || 0) + 1; }); wkStart = Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p] || q.localeCompare(p))[0]; const d0 = new Date(wkStart + 'T12:00:00'); const from = new Date(d0); from.setDate(from.getDate() - 7); const to = new Date(d0); to.setDate(to.getDate() + 6);
 bw = (await q(sb.from('bodyweights').select('day,weight').eq('student_id', stuId).gte('day', isoDay(from)).lte('day', isoDay(to)), true).catch(() => [])) || []; }
 if (!S.wr || S.wr.key !== progId) return;
 S.wr.data = { stuId, prog, prev, pss, dss, sets: sets || [], rems: rems || [], lines: lines || [], wkStart, bw };
