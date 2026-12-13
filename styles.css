@@ -463,3 +463,6 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 
 .set-last-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .set-reuse{background:rgba(184,166,255,.14);border:1px solid rgba(184,166,255,.35);color:#B8A6FF;font:inherit;font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+
+.set-input::placeholder{color:rgba(244,242,251,.22);font-weight:600;opacity:1}
+.set-input.sugg::placeholder{color:rgba(244,242,251,.5);font-weight:700;opacity:1}

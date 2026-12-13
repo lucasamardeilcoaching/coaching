@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 17 h 10';
+const APP_VERSION = '13 décembre · 17 h 20';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -589,8 +589,8 @@ return `<div class="set ${done ? 'done' : ''}" data-set="${esc(s.key)}">
 ${info.lastTxt ? `<div class="set-last-row"><span class="set-last">${info.lastLbl} : ${esc(info.lastTxt)}</span>${!done && info.imposed == null && !(v.kg || v.reps) ? `<button class="set-reuse" data-act="set-reuse" aria-label="Reprendre ${esc(info.lastTxt)}">↺ Reprendre</button>` : ''}</div>` : ''}
 ${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coach : ${fmt(info.imposed)} kg</span>` : ''}
 <div class="set-grid">
-<label>Charge (kg)<input class="set-input" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
-<label>Reps<input class="set-input" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
+<label>Charge (kg)<input class="set-input${info.imposed != null || (info.last && info.last.load_kg != null) ? ' sugg' : ''}" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
+<label>Reps<input class="set-input${info.last && info.last.reps != null ? ' sugg' : ''}" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
 <label>${S.scale}<select class="set-input" data-v="eff"><option value="">—</option>${effortOpts().map((o) => `<option value="${o}" ${String(v.eff || '').replace('.', ',') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
 <button class="check ${busy ? 'busy' : ''}" data-act="toggle-set" aria-label="${done ? 'Annuler la série' : 'Valider la série'}" aria-pressed="${done}">${CHECK}</button>
 </div>
