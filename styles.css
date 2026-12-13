@@ -468,3 +468,7 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .set-input.sugg::placeholder{color:rgba(244,242,251,.5);font-weight:700;opacity:1}
 
 .set-proposed{font-size:12px;color:rgba(244,242,251,.55)}
+
+.next-card{border:1px dashed rgba(184,166,255,.45)!important;gap:6px}
+.next-sess{width:100%;background:none;border:none;border-top:1px solid rgba(184,166,255,.12);color:inherit;font:inherit;padding:10px 0;text-align:left}
+.next-ex{display:flex;flex-direction:column;gap:6px;padding:0 0 10px 6px}

@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 17 h 30';
+const APP_VERSION = '13 décembre · 17 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -151,9 +151,11 @@ loadRecapBgSetting();
 sb.rpc('my_ex_muscles').then(({ data }) => { S.exMus = {}; (data || []).forEach((r) => { S.exMus[norm(r.name)] = r.muscles; }); render(); }).catch(() => null);
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(2));
-S.cur = progs[0] || null; S.prev = progs[1] || null;
-const progIds = progs.map((p) => p.id);
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at,starts_on').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(3));
+const todayIso = isoDay(new Date());
+const avail = progs.filter((p) => !p.starts_on || p.starts_on <= todayIso); const upcoming = progs.filter((p) => p.starts_on && p.starts_on > todayIso);
+S.cur = avail[0] || null; S.prev = avail[1] || null; S.next = upcoming.length ? upcoming[upcoming.length - 1] : null;
+const progIds = [S.cur, S.prev, S.next].filter(Boolean).map((p) => p.id);
 const [pss, recs, best, msgs, orm] = await Promise.all([
 progIds.length ? q(sb.from('planned_sessions').select('id,name,position,warmup,program_id').in('program_id', progIds).order('position')) : [],
 q(sb.from('v_records').select('exercise,best_load,best_reps,best_e1rm,best_date').eq('student_id', S.me.id), true).catch(() => []),
@@ -179,6 +181,7 @@ lines.forEach((l) => (linesBy[l.session_id] = linesBy[l.session_id] || []).push(
 const curPs = pss.filter((p) => S.cur && p.program_id === S.cur.id).sort((a, b) => (a.position || 0) - (b.position || 0));
 const prevPs = pss.filter((p) => S.prev && p.program_id === S.prev.id);
 S.sessions = curPs.map((p) => buildSession(p, linesBy[p.id] || []));
+S.nextSessions = S.next ? pss.filter((p) => p.program_id === S.next.id).sort((a, b) => (a.position || 0) - (b.position || 0)).map((p) => buildSession(p, linesBy[p.id] || [])) : [];
 S.prevByName = {};
 prevPs.forEach((p) => {
 const ds = S.done[p.id];
@@ -502,7 +505,7 @@ return oqBanner() + body + viewRestBar() + nav([['accueil', 'Accueil', ICON.home
 }
 function viewAccueil() {
 const name = (S.me.first_name || S.me.nickname || '').trim();
-if (!S.cur) return `<div class="screen">${brand(true)}<div class="head"><h1>Salut ${esc(name)}</h1></div><div class="card"><p class="empty">Ton coach n’a pas encore publié ton programme. Tu le verras ici dès qu’il sera en ligne.</p></div>${photoCard()}</div>`;
+if (!S.cur) return `<div class="screen">${brand(true)}<div class="head"><h1>Salut ${esc(name)}</h1></div>${S.next ? nextWeekCard(true) : '<div class="card"><p class="empty">Ton coach n’a pas encore publié ton programme. Tu le verras ici dès qu’il sera en ligne.</p></div>'}${photoCard()}</div>`;
 const nx = nextSession();
 const g = weeklyGains();
 const allDone = !nx && S.sessions.length;
@@ -512,6 +515,7 @@ ${S.run ? `<button class="tap card flat" data-act="go" data-to="seance"><span cl
 ${S.cur.coach_message ? `<div class="card accent"><span class="kicker">Le mot de Lucas</span><p class="pre" style="margin:0;font-size:15px;line-height:1.5">${esc(S.cur.coach_message)}</p></div>` : ''}
 ${g.rows.length ? `<div class="card"><h2 style="margin-bottom:6px">Tes progrès de la semaine passée</h2>${g.rows.map((r) => `<div class="list-row"><span class="up-badge">${svg('M4 17l6-6 4 4 6-7M14 8h6v6', 18, '#9FE3BC', 2.2)}</span><span class="col grow"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-12 c-muted">${esc(r.detail)}</span></span><span class="t-13 t-strong c-green">${esc(r.gain)}</span></div>`).join('')}</div>` : ''}
 ${todayCard(nx, allDone)}
+${S.next ? nextWeekCard(true) : ''}
 ${allDone ? `<div class="card accent"><h2>Semaine terminée 🎉</h2><p class="empty" style="margin:0">Toutes tes séances sont faites. Repose-toi bien, Lucas prépare la suite.</p><button class="btn primary small" data-act="wr-open" style="align-self:flex-start">Voir le récap de ma semaine</button></div>` : ''}
 ${motivChip()}
 ${photoCard()}
@@ -520,13 +524,14 @@ ${photoCard()}
 </div>`;
 }
 function viewSemaine() {
-if (!S.cur) return `<div class="screen"><div class="head"><h1 class="lg">Ta semaine</h1></div><div class="card"><p class="empty">Pas encore de programme publié.</p></div></div>`;
+if (!S.cur) return `<div class="screen"><div class="head"><h1 class="lg">Ta semaine</h1></div>${S.next ? nextWeekCard(false) : '<div class="card"><p class="empty">Pas encore de programme publié.</p></div>'}</div>`;
 const days = weekDays();
 const st = days.map((d) => num((S.logs[d.iso] || {}).steps)).filter((v) => v != null);
 const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="row" style="gap:10px;align-items:center">${anaMini(s)}<span class="tag ${cls}">${k.status}</span></span></button>`; }).join('')}
+${S.next ? nextWeekCard(false) : ''}
 <div class="card"><h2>Pas de la semaine</h2><span class="t-12 c-muted">Ton poids se note maintenant sur l’accueil (pesée à jeun du matin).</span>
 ${stepsSyncLine()}
 <div class="log-head steps"><span>Jour</span><span>Pas</span></div>
@@ -794,6 +799,17 @@ ${st(3, 'Choisis ton raccourci', 'Sélectionne <b>« Pas coaching »</b>. C’es
 <div class="card flat"><span class="t-13 c-muted" style="line-height:1.5">Bon à savoir : si ton téléphone est éteint à 22 h, les pas de ce jour-là ne partent pas. Tu peux toujours les noter à la main dans « Pas de la semaine ». Tu peux aussi lancer le raccourci toi-même à tout moment : il met à jour les pas du jour.</span></div>
 </div>`;
 }
+/* ----- semaine suivante (publiée, disponible à partir du lundi) ----- */
+const dateLong = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+function nextWeekCard(compact) {
+const n = S.next; if (!n) return '';
+const when = dateLong(n.starts_on);
+if (compact) return `<button class="tap card row next-card" data-act="go" data-to="semaine" style="flex-direction:row"><span style="font-size:24px">📅</span><span class="col grow"><span class="t-14 t-strong">Ta semaine ${esc(n.week_label)} est prête</span><span class="t-13 c-muted">Découvre-la dès maintenant · séances à lancer à partir de ${when}</span></span><span class="c-lilac">→</span></button>`;
+return `<div class="card next-card"><div class="row between" style="gap:8px;align-items:flex-start"><span class="col"><span class="kicker">Semaine suivante · ${esc(n.week_label)}${n.block_week ? ` · Semaine ${n.block_week} / ${cycLen(n)}` : ''}</span><h2 style="margin:2px 0 0">Disponible ${when}</h2></span><span class="tag todo">🔒 À partir de lundi</span></div>
+<span class="t-13 c-muted">Tu peux déjà regarder ce qui t’attend. Les séances se lancent à partir de ${when}.</span>
+${(S.nextSessions || []).map((x) => { const open = S.nextOpen === x.id; return `<button class="tap row between next-sess" data-act="next-open" data-id="${x.id}" aria-expanded="${open}"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${x.ex.length} exercice${x.ex.length > 1 ? 's' : ''} · ${x.setsTotal} série${x.setsTotal > 1 ? 's' : ''}</span></span><span class="row" style="gap:8px;align-items:center">${anaMini(x)}<span class="c-muted">${open ? '▲' : '▼'}</span></span></button>${open ? `<div class="next-ex">${x.ex.map((e) => { const l = (e.lines || [])[0] || (e.sets[0] && e.sets[0].line) || {}; return `<div class="row between"><span class="t-13">${esc(e.name)}</span><span class="t-12 c-muted">${e.sets.filter((z) => !z.extra).length} × ${esc(l.reps || '')}</span></div>`; }).join('')}</div>` : ''}`; }).join('')}
+</div>`;
+}
 /* ----- accueil : à faire aujourd'hui ----- */
 function todayCard(nx, allDone) {
 const it = []; const dow = (new Date().getDay() + 6) % 7; const today = isoDay(new Date());
@@ -1052,8 +1068,8 @@ if (d.nav === 'messages') q(sb.from('messages').select('id,author,body,created_a
 /* ----- motivation : série, badges, récap du mois ----- */
 async function loadMotiv(after) {
 try {
-const progs = (await q(sb.from('programs').select('id,week_label,week_order').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(200), true)) || [];
-const ids = progs.map((p) => p.id);
+const progs = (await q(sb.from('programs').select('id,week_label,week_order,starts_on').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(200), true)) || [];
+const tdy = isoDay(new Date()); progs.splice(0, progs.length, ...progs.filter((p) => !p.starts_on || p.starts_on <= tdy)); const ids = progs.map((p) => p.id);
 const pss = ids.length ? (await q(sb.from('planned_sessions').select('id,program_id').in('program_id', ids), true)) || [] : [];
 const psIds = pss.map((p) => p.id);
 const dss = psIds.length ? (await q(sb.from('done_sessions').select('id,planned_session_id,performed_at,duration_s,tonnage_kg').in('planned_session_id', psIds), true)) || [] : [];
@@ -1646,7 +1662,7 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at,archived').eq('student_id', stu).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at,archived,starts_on').eq('student_id', stu).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
 C.ed.progs = progs || []; C.ed.showHidden = keep ? keep.showHidden : false;
 if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid && (!p.archived || C.ed.showHidden))) { const v = C.ed.progs.find((p) => !p.archived); C.ed.pid = v ? v.id : null; }
@@ -1693,7 +1709,7 @@ ${head}
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
 <label class="field" style="flex:0 0 172px">Semaine du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${Array.from({ length: cycLen(p) }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / ${cycLen(p)}</option>`).join('')}</select></label>
 <label class="field" style="flex:0 0 130px">Durée du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="cycle_len">${[4, 8, 12].map((n) => `<option value="${n}" ${cycLen(p) === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></label>
-<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? 'Tes modifications sont visibles tout de suite.' : 'Publie-la maintenant ou programme sa publication.'}</span></span>
+<span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? (p.starts_on && p.starts_on > isoDay(new Date()) ? `Visible dès maintenant · séances lançables à partir du ${dateLong(p.starts_on)}.` : 'Tes modifications sont visibles tout de suite.') : 'Publie-la maintenant ou programme sa publication.'}</span>${pub || ws.key === 'sched' ? `<label class="t-12 c-muted" style="display:flex;gap:6px;align-items:center;margin-top:4px">Séances lançables à partir du <input type="date" class="input" style="height:32px;width:auto;padding:0 8px" data-ed="prog" data-id="${p.id}" data-f="starts_on" value="${esc(p.starts_on || '')}"></label>` : ''}</span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 <button class="btn dark small" data-act="wr-open" data-stu="${stu.id}" data-prog="${p.id}">📊 Récap de la semaine</button>
 ${p.archived ? '' : (pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`)}
@@ -1910,13 +1926,13 @@ async 'ed-pick'(el) { S.coach.ed.pid = el.dataset.id; S.coach.ed.sessions = null
 async 'ed-publish'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
 const stu = S.coach.students.find((s) => s.id === S.coach.stu) || {};
-if (!confirm(`Publier la semaine ${p.week_label} ? ${stu.nickname || 'L’élève'} la verra tout de suite dans son app.`)) return;
-try { const now = new Date().toISOString(); await q(sb.from('programs').update({ status: 'published', published_at: now, publish_at: null }).eq('id', p.id)); p.status = 'published'; p.published_at = now; p.publish_at = null; toast('Semaine publiée'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+if (!confirm(`Publier la semaine ${p.week_label} ? ${stu.nickname || 'L’élève'} la verra tout de suite dans son app, et pourra lancer les séances à partir de lundi prochain.`)) return;
+try { const now = new Date().toISOString(); const r = await q(sb.from('programs').update({ status: 'published', published_at: now, publish_at: null }).eq('id', p.id).select('starts_on').single()); p.status = 'published'; p.published_at = now; p.publish_at = null; p.starts_on = r && r.starts_on; toast('Semaine publiée'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
 },
 async 'ed-unpublish'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
 if (!confirm(`Repasser ${p.week_label} en brouillon ? L’élève ne la verra plus jusqu’à ce que tu la republies.`)) return;
-try { await q(sb.from('programs').update({ status: 'draft', publish_at: null }).eq('id', p.id)); p.status = 'draft'; p.publish_at = null; toast('Semaine repassée en brouillon'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
+try { await q(sb.from('programs').update({ status: 'draft', publish_at: null }).eq('id', p.id)); p.status = 'draft'; p.publish_at = null; p.starts_on = null; toast('Semaine repassée en brouillon'); render(); if (S.coach.detail) S.coach.detail = null; } catch (e) { /* toast */ }
 },
 async 'ed-del-week'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
@@ -3243,6 +3259,7 @@ const x = (S.coach.lib || []).find((r) => r.id === el.dataset.id); if (!x) retur
 try { await q(sb.from('exercises').update({ muscles: null }).eq('id', x.id)); toast('Muscles remis en automatique'); } catch (e) { x.muscles = prev; render(); }
 },
 'month-share'(el) { shareMonth(el, el.dataset.m); },
+'next-open'(el) { S.nextOpen = S.nextOpen === el.dataset.id ? null : el.dataset.id; render(); },
 'set-reuse'(el) {
 const key = el.closest('[data-set]') && el.closest('[data-set]').dataset.set; const sess = sessById(S.run ? S.run.psId : S.selSession); if (!key || !sess) return;
 const f = findSet(sess, key); if (!f) return; const info = setInfo(sess, f.e, f.s, f.i); if (!info.last) return;
