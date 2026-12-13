@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 16 h 55';
+const APP_VERSION = '13 décembre · 17 h 10';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -190,6 +190,7 @@ arr.forEach((x) => (byEx[norm(x.exercise)] = byEx[norm(x.exercise)] || []).push(
 S.prevByName[norm(p.name)] = byEx;
 });
 S.sessions.forEach(mapDoneSets);
+loadLastByEx();
 const run = store.get('lac_run');
 if (run && S.sessions.some((s) => s.id === run.psId) && S.done[run.psId] && S.done[run.psId].id === run.dsId) { S.run = run; S.selSession = run.psId; S.vals = Object.assign({}, store.get('lac_vals', {}), S.vals); }
 else { S.run = null; store.del('lac_run'); }
@@ -374,9 +375,29 @@ return { done, total, status };
 function nextSession() { return S.sessions.find((s) => sessStats(s).status !== 'Fait') || null; }
 function prevSet(sess, e, k) {
 const byEx = S.prevByName[norm(sess.name)];
-if (!byEx) return null;
-const arr = byEx[norm(e.name)];
-return arr && arr[k] ? arr[k] : null;
+const arr = byEx && byEx[norm(e.name)];
+if (arr && arr[k]) return arr[k];
+const L = (S.lastByEx || {})[norm(e.name)];
+if (!L || !L.sets.length) return null;
+const x = L.sets[Math.min(k, L.sets.length - 1)];
+return { ...x, _date: L.date, _prevWeek: L.prevWeek };
+}
+async function loadLastByEx() {
+try {
+const curIds = new Set(S.sessions.map((p) => p.id));
+const dss = (await q(sb.from('done_sessions').select('id,planned_session_id,performed_at').eq('student_id', S.me.id).order('performed_at', { ascending: false }).limit(60), true)) || [];
+const past = dss.filter((d) => !curIds.has(d.planned_session_id));
+if (!past.length) { S.lastByEx = {}; return; }
+const sets = (await q(sb.from('done_sets').select('done_session_id,exercise,set_number,load_kg,reps,effort,failed,logged_at').in('done_session_id', past.map((d) => d.id)).limit(3000), true)) || [];
+const prevPs = new Set(S.prev ? Object.keys(S.done).filter((k) => !curIds.has(k)) : []);
+const out = {};
+past.forEach((d) => { // du plus récent au plus ancien
+const mine = sets.filter((x) => x.done_session_id === d.id && !x.failed && x.reps > 0);
+const by = {}; mine.forEach((x) => (by[norm(x.exercise)] = by[norm(x.exercise)] || []).push(x));
+Object.entries(by).forEach(([k, arr]) => { if (!out[k]) out[k] = { date: d.performed_at, prevWeek: prevPs.has(d.planned_session_id), sets: arr.sort((a, b) => (a.set_number || 0) - (b.set_number || 0) || String(a.logged_at).localeCompare(String(b.logged_at))) }; });
+});
+S.lastByEx = out; render();
+} catch (e) { console.error(e); }
 }
 function setInfo(sess, e, s, k) {
 const l = s.line || {};
@@ -388,6 +409,7 @@ const imposed = num(l.imposed_load);
 return {
 label, target, imposed, last,
 lastTxt: last ? `${fmt(last.load_kg)} kg × ${last.reps == null ? '—' : last.reps}${last.effort ? ' · ' + S.scale + ' ' + last.effort : ''}` : '',
+lastLbl: last ? (last._date && !last._prevWeek ? `Dernière fois (${dayShort(isoDay(new Date(last._date)))})` : 'Semaine dernière') : '',
 kgHint: imposed != null ? fmt(imposed) : (last && last.load_kg != null ? fmt(last.load_kg) : 'kg'),
 repsHint: last && last.reps != null ? String(last.reps) : (firstInt(l.reps) || 'reps')
 };
@@ -564,7 +586,7 @@ const done = !!s.doneRow;
 const busy = S.busy[s.key];
 return `<div class="set ${done ? 'done' : ''}" data-set="${esc(s.key)}">
 <div class="set-head"><span class="set-label">${esc(info.label)}${done ? ' ✓' : ''}${done && S.run && S.run.prs && S.run.prs.some((p) => p.setId === s.doneRow.id) ? ' <span class="pr-tag">🏆 Record</span>' : ''}</span><span class="set-target">${esc(info.target)}</span></div>
-${info.lastTxt ? `<span class="set-last">Semaine dernière : ${esc(info.lastTxt)}</span>` : ''}
+${info.lastTxt ? `<div class="set-last-row"><span class="set-last">${info.lastLbl} : ${esc(info.lastTxt)}</span>${!done && info.imposed == null && !(v.kg || v.reps) ? `<button class="set-reuse" data-act="set-reuse" aria-label="Reprendre ${esc(info.lastTxt)}">↺ Reprendre</button>` : ''}</div>` : ''}
 ${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coach : ${fmt(info.imposed)} kg</span>` : ''}
 <div class="set-grid">
 <label>Charge (kg)<input class="set-input" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
@@ -3218,6 +3240,12 @@ const x = (S.coach.lib || []).find((r) => r.id === el.dataset.id); if (!x) retur
 try { await q(sb.from('exercises').update({ muscles: null }).eq('id', x.id)); toast('Muscles remis en automatique'); } catch (e) { x.muscles = prev; render(); }
 },
 'month-share'(el) { shareMonth(el, el.dataset.m); },
+'set-reuse'(el) {
+const key = el.closest('[data-set]') && el.closest('[data-set]').dataset.set; const sess = sessById(S.run ? S.run.psId : S.selSession); if (!key || !sess) return;
+const f = findSet(sess, key); if (!f) return; const info = setInfo(sess, f.e, f.s, f.i); if (!info.last) return;
+const v = S.vals[key] || {}; S.vals[key] = { ...v, kg: info.last.load_kg != null ? fmt(num(info.last.load_kg)) : '', reps: info.last.reps != null ? String(info.last.reps) : '' };
+store.set('lac_vals', S.vals); render();
+},
 'calc-toggle'(el) { S.calcOpen = S.calcOpen === el.dataset.k ? null : el.dataset.k; render(); },
 'cmeas-sel'(el) { S.coach.measSel = el.dataset.v; render(); },
 ...COACH2_ACT
