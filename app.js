@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 16 h 30';
+const APP_VERSION = '13 décembre · 16 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2391,7 +2391,7 @@ const st = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
 return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Récap ${e(stu.nickname)} ${e(D.prog.week_label)}</title><style>
 @page{size:A4 portrait;margin:8mm}html,body{margin:0}body{font-family:Inter,Arial,sans-serif;color:#1d1838;font-size:9pt;width:194mm}
 #pg{width:194mm}
-header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #7A68C8;padding-bottom:4px;margin-bottom:6px}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:7pt}
+header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #7A68C8;padding-bottom:4px;margin-bottom:6px}.hl{display:flex;align-items:center;gap:8px}.hl svg{flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}.hr{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.wky{font-weight:800;font-size:11pt;color:#3A1C7A}header small{color:#7A68C8;font-weight:700;letter-spacing:2px;font-size:7pt}
 h1{margin:1px 0 0;font-size:15pt}h2{font-size:10pt;margin:7px 0 3px;color:#3A1C7A}h3{font-size:10pt;margin:0}
 .muted{color:#6b6585}.stats{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}.stats div{border:1px solid #ddd6f5;border-radius:6px;padding:3px 6px}.stats span{display:block;font-size:7pt;color:#6b6585}.stats b{font-size:10pt}
 table{width:100%;border-collapse:collapse;font-size:8pt}th{text-align:left;background:#efeafd;padding:2px 4px;font-size:7.5pt}td{padding:2px 4px;border-bottom:1px solid #eee;vertical-align:top}
@@ -2400,11 +2400,19 @@ table{width:100%;border-collapse:collapse;font-size:8pt}th{text-align:left;backg
 .exn{font-weight:600;width:30%}.exn i{font-weight:400;color:#6b6585}.fail{color:#b3261e}sup{font-size:6pt;color:#6b6585}
 .up{color:#1b7f4b;font-weight:700}.down{color:#b3261e;font-weight:700}.pain{color:#b3261e}.note{margin:2px 0 0;font-size:7.5pt}
 </style></head><body><div id="pg">
-<header><div><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1></div><span class="muted">Récap de la semaine${P ? ' · vs ' + e(D.prev.week_label) : ''} · ${e(new Date().toLocaleDateString('fr-FR'))}</span></header>
+<header><div class="hl">${LOGO('lgpdf').replace('width="36" height="36"', 'width="44" height="44"')}<div><small>LUCAS AMARDEIL COACHING</small><h1>${e(stu.nickname)} · ${e(D.prog.week_label)}${D.prog.block_week ? ` · Semaine ${D.prog.block_week} / ${cycLen(D.prog)}` : ''}</h1></div></div><div class="hr">${wkYearLabel(D)}<span class="muted">Récap de la semaine${P ? ' · vs ' + e(D.prev.week_label) : ''} · édité le ${e(new Date().toLocaleDateString('fr-FR'))}</span></div></header>
 <div class="stats">${st('Séances', W.ds.length + ' / ' + W.ps.length)}${st('Tonnage', fmt(Math.round(W.ton), 0) + ' kg' + (P && P.ton ? ` <span class="${W.ton >= P.ton ? 'up' : 'down'}">${sd((W.ton - P.ton) / P.ton * 100)} %</span>` : ''))}${st('Séries', W.sets.length + (P ? ` (${sd(W.sets.length - P.sets.length)})` : ''))}${st('Durée', Math.round(W.dur / 60) + ' min')}${st('Forme moy.', W.form != null ? fmt(W.form, 1) + '/10' : '—')}${st('Difficulté moy.', W.diff != null ? fmt(W.diff, 1) + '/10' : '—')}${(() => { const b = wrBw(D); return b ? st('Poids moy.', fmt(b.avg, 1) + ' kg' + (b.d ? ` <span class="muted">(${sd(b.d)})</span>` : '')) : ''; })()}</div>
 ${ex.length ? `<h2>Évolution par exercice (meilleure série, 1RM estimé)</h2><div class="evo">${ex.sort((a, b) => (b.b.v - b.pb.v) - (a.b.v - a.pb.v)).map((x) => { const d = x.b.v - x.pb.v; return `<div><span><b>${e(x.b.name)}</b> <span class="muted">${fmt(x.pb.load)}×${x.pb.reps} → </span>${fmt(x.b.load)}×${x.b.reps}</span><span class="${d > 0.4 ? 'up' : (d < -0.4 ? 'down' : 'muted')}">${Math.abs(d) <= 0.4 ? '=' : sd(d) + ' kg'}</span></div>`; }).join('')}</div>` : ''}
 <h2>Séances</h2><div class="grid">${sessions}</div>
 </div></body></html>`;
+}
+function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return { w: Math.ceil(((t - y0) / 864e5 + 1) / 7), y: t.getUTCFullYear() }; }
+function wkYearLabel(D) {
+let mon = D.wkStart ? new Date(D.wkStart + 'T12:00:00') : null;
+if (!mon) { const p = (D.dss || []).map((x) => x.performed_at).filter(Boolean).sort()[0]; const b = p ? new Date(p) : new Date(); mon = new Date(b); mon.setDate(b.getDate() - ((b.getDay() + 6) % 7)); }
+const sun = new Date(mon); sun.setDate(mon.getDate() + 6); const k = isoWeek(mon);
+const f = (d, o) => d.toLocaleDateString('fr-FR', o);
+return `<span class="wky">Semaine ${k.w} · ${k.y}</span><span class="muted">du ${f(mon, { day: 'numeric', month: mon.getMonth() === sun.getMonth() ? undefined : 'short' })} au ${f(sun, { day: 'numeric', month: 'short', year: 'numeric' })}</span>`;
 }
 const WR_ACT = {
 'wr-pdf'() {
