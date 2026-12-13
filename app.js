@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 18 h 00';
+const APP_VERSION = '13 décembre · 21 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -491,7 +491,7 @@ const unread = S.messages.filter((m) => m.author !== 'student' && m.created_at >
 let body = '';
 switch (S.screen) {
 case 'semaine': body = viewSemaine(); break;
-case 'seance': body = S.bilan ? viewBilan() : (S.run ? viewRun() : viewIdle()); break;
+case 'seance': body = S.preview ? viewPreview() : (S.bilan ? viewBilan() : (S.run ? viewRun() : viewIdle())); break;
 case 'progres': body = viewProgres(); break;
 case 'messages': body = viewMessages(); break;
 case 'compte': body = viewCompte(); break;
@@ -538,6 +538,30 @@ ${stepsSyncLine()}
 ${days.map((d) => { const r = S.logs[d.iso] || {}; return `<div class="log-row steps ${d.today ? 'today' : ''}"><span class="t-14">${d.name}</span><input class="set-input" aria-label="Nombre de pas ${d.name}" inputmode="numeric" placeholder="—" data-log="s" data-day="${d.iso}" value="${r.steps == null ? '' : esc(r.steps)}"></div>`; }).join('')}
 <div class="row between" style="border-top:1px solid var(--line);padding-top:10px"><span class="t-14 c-muted">Moyenne de la semaine</span><span class="t-14 t-strong">${avgS}</span></div>
 </div>
+</div>`;
+}
+function viewPreview() {
+const list = S.nextSessions || []; const sess = list.find((x) => x.id === S.preview); const n = S.next;
+if (!sess || !n) { S.preview = null; return viewIdle(); }
+const pos = list.indexOf(sess) + 1; const when = dateLong(n.starts_on);
+const exHtml = sess.ex.map((e, i) => {
+const chips = [e.variant, e.tempo ? 'Tempo ' + e.tempo : '', e.ramp ? 'Montée : ' + e.ramp : ''].filter(Boolean);
+const rows = e.sets.filter((z) => !z.extra).map((z, k) => { const l = z.line || {}; const real = e.sets.filter((x) => !x.extra).length;
+const lbl = l.set_type || (real > 1 ? 'Série ' + (k + 1) : 'Série');
+const tgt = [l.reps ? l.reps + ' reps' : '', l.effort_target ? S.scale + ' ' + l.effort_target : ''].filter(Boolean).join(' · ');
+const ld = num(l.imposed_load); const load = ld != null ? (l.is_strength ? `<span class="t-strong">${fmt(ld)} kg</span>` : `<span class="c-muted">${fmt(ld)} kg proposé</span>`) : '';
+return `<div class="row between t-13" style="padding:7px 0;border-top:1px solid var(--line);gap:10px"><span class="c-muted">${esc(lbl)}</span><span class="row" style="gap:10px"><span>${esc(tgt)}</span>${load}</span></div>`; }).join('');
+return `<div class="card tight" style="gap:6px"><div class="row" style="flex-direction:row;gap:10px"><span class="num-badge">${i + 1}</span><span class="col grow"><span class="t-15 t-strong">${esc(e.name)}</span><span class="t-12 c-muted">Repos ${esc(e.rest || '2 min')}${e.strength ? ' · charges imposées par ton coach' : ''}</span></span></div>${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}<div>${rows}</div>${e.video ? `<a href="${esc(e.video)}" target="_blank" rel="noopener" class="t-13 t-strong c-lilac" style="text-decoration:none">▶ Voir la vidéo de l’exercice</a>` : ''}</div>`;
+}).join('');
+return `<div class="screen">${brand(true)}
+<button class="link-btn c-muted" data-act="go" data-to="semaine" style="align-self:flex-start">← Retour à la semaine</button>
+<div class="head"><span class="kicker">Semaine suivante · ${esc(n.week_label)} · Séance ${pos} / ${list.length}</span><h1 class="lg">${esc(sess.name)}</h1><span class="sub">${sess.ex.length} exercices · ${sess.setsTotal} séries</span></div>
+${list.length > 1 ? `<div class="chips">${list.map((x) => `<button class="chip" data-act="next-view" data-id="${x.id}" style="border:none;min-height:36px;${x.id === sess.id ? 'background:#B8A6FF;color:#120E24;font-weight:700' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+<div class="card row" style="flex-direction:row;gap:10px;align-items:center"><span style="font-size:22px">🔒</span><span class="col"><span class="t-14 t-strong">À lancer à partir de ${when}</span><span class="t-13 c-muted">Tu peux déjà tout regarder pour te préparer.</span></span></div>
+${sess.warm ? `<div class="card" style="gap:4px"><span class="t-15 t-strong">${esc(sess.warm.title)}</span>${sess.warm.items.map((w) => `<div class="row between t-14" style="padding:6px 0;border-top:1px solid var(--line)"><span>${esc(w.name)}</span><span class="c-muted">${esc(w.dose)}</span></div>`).join('')}</div>` : ''}
+${anaCard(sess)}
+<span class="section-label">Au programme</span>
+${exHtml}
 </div>`;
 }
 function viewIdle() {
@@ -807,7 +831,7 @@ const when = dateLong(n.starts_on);
 if (compact) return `<button class="tap card row next-card" data-act="go" data-to="semaine" style="flex-direction:row"><span style="font-size:24px">📅</span><span class="col grow"><span class="t-14 t-strong">Ta semaine ${esc(n.week_label)} est prête</span><span class="t-13 c-muted">Découvre-la dès maintenant · séances à lancer à partir de ${when}</span></span><span class="c-lilac">→</span></button>`;
 return `<div class="card next-card"><div class="row between" style="gap:8px;align-items:flex-start"><span class="col"><span class="kicker">Semaine suivante · ${esc(n.week_label)}${n.block_week ? ` · Semaine ${n.block_week} / ${cycLen(n)}` : ''}</span><h2 style="margin:2px 0 0">Disponible ${when}</h2></span><span class="tag todo">🔒 À partir de lundi</span></div>
 <span class="t-13 c-muted">Tu peux déjà regarder ce qui t’attend. Les séances se lancent à partir de ${when}.</span>
-${(S.nextSessions || []).map((x) => { const open = S.nextOpen === x.id; return `<button class="tap row between next-sess" data-act="next-open" data-id="${x.id}" aria-expanded="${open}"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${x.ex.length} exercice${x.ex.length > 1 ? 's' : ''} · ${x.setsTotal} série${x.setsTotal > 1 ? 's' : ''}</span></span><span class="row" style="gap:8px;align-items:center">${anaMini(x)}<span class="c-muted">${open ? '▲' : '▼'}</span></span></button>${open ? `<div class="next-ex">${x.ex.map((e) => { const l = (e.lines || [])[0] || (e.sets[0] && e.sets[0].line) || {}; return `<div class="row between"><span class="t-13">${esc(e.name)}</span><span class="t-12 c-muted">${e.sets.filter((z) => !z.extra).length} × ${esc(l.reps || '')}</span></div>`; }).join('')}</div>` : ''}`; }).join('')}
+${(S.nextSessions || []).map((x) => { const open = S.nextOpen === x.id; return `<button class="tap row between next-sess" data-act="next-open" data-id="${x.id}" aria-expanded="${open}"><span class="col"><span class="t-14 t-strong">${esc(x.name)}</span><span class="t-12 c-muted">${x.ex.length} exercice${x.ex.length > 1 ? 's' : ''} · ${x.setsTotal} série${x.setsTotal > 1 ? 's' : ''}</span></span><span class="row" style="gap:8px;align-items:center">${anaMini(x)}<span class="c-muted">${open ? '▲' : '▼'}</span></span></button>${open ? `<div class="next-ex">${x.ex.map((e) => { const l = (e.lines || [])[0] || (e.sets[0] && e.sets[0].line) || {}; return `<div class="row between"><span class="t-13">${esc(e.name)}</span><span class="t-12 c-muted">${e.sets.filter((z) => !z.extra).length} × ${esc(l.reps || '')}</span></div>`; }).join('')}<button class="btn dark small" data-act="next-view" data-id="${x.id}" style="margin-top:8px;align-self:flex-start">Voir la séance en détail →</button></div>` : ''}`; }).join('')}
 </div>`;
 }
 /* ----- accueil : à faire aujourd'hui ----- */
@@ -3155,7 +3179,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- événements ---------- */
 const ACT = {
 async go(el) {
-const to = el.dataset.to;
+const to = el.dataset.to; S.preview = null;
 if (to === 'seance' && S.bilan && S.screen !== 'seance') S.bilan = null;
 S.screen = to;
 if (to === 'photos') { S.photoWeek = null; render(); window.scrollTo(0, 0); await signPhotos(S.photos.filter((r) => r.week_start === curWeek())); }
@@ -3167,7 +3191,7 @@ if (S.role === 'coach' && to === 'activite') { loadTodo().then(render).catch(() 
 if (S.role === 'coach' && to === 'cmessages') { render(); await markRead(); }
 render(); window.scrollTo(0, 0);
 },
-'open-session'(el) { S.selSession = el.dataset.id; S.bilan = null; if (S.run && S.run.psId !== el.dataset.id) { /* séance en cours conservée */ } S.screen = 'seance'; S.warmOpen = false; if (S.run && S.run.psId === el.dataset.id) S.selEx = S.selEx || 0; render(); window.scrollTo(0, 0); },
+'open-session'(el) { S.preview = null; S.selSession = el.dataset.id; S.bilan = null; if (S.run && S.run.psId !== el.dataset.id) { /* séance en cours conservée */ } S.screen = 'seance'; S.warmOpen = false; if (S.run && S.run.psId === el.dataset.id) S.selEx = S.selEx || 0; render(); window.scrollTo(0, 0); },
 start(el) {
 if (S.run && S.run.psId !== el.dataset.id) { if (!confirm('Une autre séance est en cours. La remplacer par celle-ci ?')) return; S.run = null; store.del('lac_run'); }
 if (S.run && S.run.psId === el.dataset.id) { render(); return; }
@@ -3269,6 +3293,7 @@ const x = (S.coach.lib || []).find((r) => r.id === el.dataset.id); if (!x) retur
 try { await q(sb.from('exercises').update({ muscles: null }).eq('id', x.id)); toast('Muscles remis en automatique'); } catch (e) { x.muscles = prev; render(); }
 },
 'month-share'(el) { shareMonth(el, el.dataset.m); },
+'next-view'(el) { S.preview = el.dataset.id; S.bilan = null; S.screen = 'seance'; render(); window.scrollTo(0, 0); },
 'next-open'(el) { S.nextOpen = S.nextOpen === el.dataset.id ? null : el.dataset.id; render(); },
 'set-reuse'(el) {
 const key = el.closest('[data-set]') && el.closest('[data-set]').dataset.set; const sess = sessById(S.run ? S.run.psId : S.selSession); if (!key || !sess) return;
