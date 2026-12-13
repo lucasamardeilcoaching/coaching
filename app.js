@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 17 h 20';
+const APP_VERSION = '13 décembre · 17 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -405,12 +405,14 @@ const last = prevSet(sess, e, k);
 const realSets = e.sets.filter((x) => !x.extra).length;
 const label = l.set_type || (s.extra ? 'Série en plus' : (realSets > 1 ? 'Série ' + (k + 1) : 'Série'));
 const target = [l.reps ? l.reps + ' reps' : '', l.effort_target ? S.scale + ' ' + l.effort_target : ''].filter(Boolean).join(' · ');
-const imposed = num(l.imposed_load);
+const coachLoad = num(l.imposed_load);
+const imposed = l.is_strength ? coachLoad : null; // imposée seulement sur les exercices « force »
+const proposed = l.is_strength ? null : coachLoad;
 return {
-label, target, imposed, last,
+label, target, imposed, proposed, last,
 lastTxt: last ? `${fmt(last.load_kg)} kg × ${last.reps == null ? '—' : last.reps}${last.effort ? ' · ' + S.scale + ' ' + last.effort : ''}` : '',
 lastLbl: last ? (last._date && !last._prevWeek ? `Dernière fois (${dayShort(isoDay(new Date(last._date)))})` : 'Semaine dernière') : '',
-kgHint: imposed != null ? fmt(imposed) : (last && last.load_kg != null ? fmt(last.load_kg) : 'kg'),
+kgHint: coachLoad != null ? fmt(coachLoad) : (last && last.load_kg != null ? fmt(last.load_kg) : 'kg'),
 repsHint: last && last.reps != null ? String(last.reps) : (firstInt(l.reps) || 'reps')
 };
 }
@@ -588,8 +590,9 @@ return `<div class="set ${done ? 'done' : ''}" data-set="${esc(s.key)}">
 <div class="set-head"><span class="set-label">${esc(info.label)}${done ? ' ✓' : ''}${done && S.run && S.run.prs && S.run.prs.some((p) => p.setId === s.doneRow.id) ? ' <span class="pr-tag">🏆 Record</span>' : ''}</span><span class="set-target">${esc(info.target)}</span></div>
 ${info.lastTxt ? `<div class="set-last-row"><span class="set-last">${info.lastLbl} : ${esc(info.lastTxt)}</span>${!done && info.imposed == null && !(v.kg || v.reps) ? `<button class="set-reuse" data-act="set-reuse" aria-label="Reprendre ${esc(info.lastTxt)}">↺ Reprendre</button>` : ''}</div>` : ''}
 ${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coach : ${fmt(info.imposed)} kg</span>` : ''}
+${info.proposed != null ? `<span class="set-proposed">Charge proposée par ton coach : ${fmt(info.proposed)} kg</span>` : ''}
 <div class="set-grid">
-<label>Charge (kg)<input class="set-input${info.imposed != null || (info.last && info.last.load_kg != null) ? ' sugg' : ''}" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
+<label>Charge (kg)<input class="set-input${info.imposed != null || info.proposed != null || (info.last && info.last.load_kg != null) ? ' sugg' : ''}" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
 <label>Reps<input class="set-input${info.last && info.last.reps != null ? ' sugg' : ''}" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
 <label>${S.scale}<select class="set-input" data-v="eff"><option value="">—</option>${effortOpts().map((o) => `<option value="${o}" ${String(v.eff || '').replace('.', ',') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
 <button class="check ${busy ? 'busy' : ''}" data-act="toggle-set" aria-label="${done ? 'Annuler la série' : 'Valider la série'}" aria-pressed="${done}">${CHECK}</button>
@@ -1363,7 +1366,7 @@ function viewCalc(sess, e) {
 const k = 'calc:' + e.key; const open = S.calcOpen === k;
 const first = e.sets.find((s) => !s.doneRow) || e.sets[0]; const info = first ? setInfo(sess, e, first, e.sets.indexOf(first)) : {};
 const v = first ? (S.vals[first.key] || {}) : {};
-const load = num(S.calcLoad && S.calcLoad[k]) || num(v.kg) || (info.imposed != null ? info.imposed : (info.last ? num(info.last.load_kg) : null)) || null;
+const load = num(S.calcLoad && S.calcLoad[k]) || num(v.kg) || (info.imposed != null ? info.imposed : (info.proposed != null ? info.proposed : (info.last ? num(info.last.load_kg) : null))) || null;
 const bar = S.calcBar != null ? S.calcBar : 20;
 return `<div class="calc ${open ? 'open' : ''}"><button class="calc-btn" data-act="calc-toggle" data-k="${k}">🏋️ Disques & échauffement <span class="c-muted">${open ? '▲' : '▼'}</span></button>
 ${open ? `<div class="calc-in"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="field" style="flex:1;min-width:110px">Charge visée (kg)<input class="input" inputmode="decimal" data-calc-load="${k}" value="${load ? fmt(load) : ''}"></label><label class="field" style="flex:1;min-width:110px">Barre<select class="input" data-calc-bar="1">${[[20, 'Olympique 20 kg'], [15, 'Femme 15 kg'], [10, 'EZ / courte 10 kg'], [0, 'Sans barre']].map(([b, l]) => `<option value="${b}" ${b === bar ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div id="calc-body">${calcBody(load, bar)}</div></div>` : ''}</div>`;
@@ -2984,7 +2987,7 @@ S.vals[key] = v; return v;
 function findSet(sess, key) { for (const e of sess.ex) { const i = e.sets.findIndex((s) => s.key === key); if (i >= 0) return { e, s: e.sets[i], i }; } return null; }
 async function saveSet(sess, e, s, i, v, silent) {
 const info = setInfo(sess, e, s, i);
-const kg = num(v.kg) != null ? num(v.kg) : (info.imposed != null ? info.imposed : (info.last ? num(info.last.load_kg) : null));
+const kg = num(v.kg) != null ? num(v.kg) : (info.imposed != null ? info.imposed : (info.proposed != null ? info.proposed : (info.last ? num(info.last.load_kg) : null)));
 const reps = num(v.reps) != null ? Math.round(num(v.reps)) : (info.last && info.last.reps != null ? info.last.reps : (num(firstInt(s.line && s.line.reps)) || null));
 if (reps == null) { if (!silent) toast('Indique le nombre de répétitions.', true); return false; }
 const ds = await ensureDoneSession(sess);
