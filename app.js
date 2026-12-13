@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 17 h 45';
+const APP_VERSION = '13 décembre · 18 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -101,7 +101,7 @@ S.loading = true; render();
 try {
 const isCoach = await q(sb.rpc('is_coach'), true).catch(() => false);
 S.role = isCoach ? 'coach' : 'student';
-if (S.role === 'coach') { S.screen = 'activite'; await loadCoach(); }
+if (S.role === 'coach') { S.screen = 'activite'; await loadCoach(); const h = location.hash.slice(1); if (['cmessages', 'eleves'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
 else { S.screen = 'accueil'; await loadStudent(); const h = location.hash.slice(1); if (['messages', 'semaine', 'checkin', 'progres'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
 } catch (e) { console.error(e); }
 S.loading = false; render();
@@ -1029,9 +1029,9 @@ const standalone = () => (window.matchMedia && window.matchMedia('(display-mode:
 const pushSupport = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function pushStatus() { if (!pushSupport()) return isIOS && !standalone() ? 'ios-install' : 'unsupported'; if (Notification.permission === 'denied') return 'denied'; return S.pushOn ? 'on' : 'off'; }
 const b64u = (s) => { const raw = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
-async function pushSave(sub) { const j = sub.toJSON(); await q(sb.from('push_subs').upsert({ student_id: S.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' }), true).catch(() => null); }
+async function pushSave(sub) { const j = sub.toJSON(); await q(sb.from('push_subs').upsert({ ...(S.role === 'coach' ? { coach_id: S.user.id, student_id: null } : { student_id: S.me.id }), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' }), true).catch(() => null); }
 async function pushCheck() {
-if (!pushSupport() || S.role !== 'student' || !S.me) return;
+if (!pushSupport() || (S.role !== 'coach' && !S.me)) return;
 try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); S.pushOn = !!sub && Notification.permission === 'granted'; if (S.pushOn) await pushSave(sub); render(); } catch (e) { /* pas de push */ }
 }
 async function pushEnable(el) {
@@ -1051,17 +1051,27 @@ try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pus
 S.pushOn = false; render(); toast('Notifications désactivées');
 }
 function pushCard(home) {
+if (S.role === 'coach') return pushCardCoach();
 if (!S.me) return ''; const st = pushStatus();
 if (home && (st === 'on' || st === 'unsupported' || st === 'denied' || store.get('lac_push_hide_' + S.me.id))) return '';
 const later = home ? '<button class="link-btn c-muted" data-act="push-later">Plus tard</button>' : '';
-if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappel du check-in le dimanche.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
+if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappels du dimanche.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
 if (st === 'ios-install') return `<div class="card push-card"><span class="t-14 t-strong">🔔 Reçois les notifications sur ton iPhone</span><span class="t-13" style="line-height:1.5">Sur iPhone, il faut d’abord installer l’appli : dans Safari, touche <strong>Partager</strong> (le carré avec la flèche ⬆️), puis <strong>« Sur l’écran d’accueil »</strong>. Ouvre ensuite l’appli depuis sa nouvelle icône et reviens ici.</span>${later}</div>`;
 if (st === 'denied') return '<div class="card"><span class="t-14 t-strong">🔕 Notifications bloquées</span><span class="t-13 c-muted">Pour les recevoir, autorise-les pour cette appli dans les réglages de ton téléphone.</span></div>';
 if (st === 'unsupported') return home ? '' : '<div class="card"><span class="t-14 t-strong">🔕 Notifications indisponibles</span><span class="t-13 c-muted">Ce navigateur ne gère pas les notifications. Sur Android, utilise Chrome ; sur iPhone, installe l’appli sur l’écran d’accueil.</span></div>';
-return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour le rappel du check-in le dimanche.</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
+return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour les rappels du dimanche (séances, check-in, bilan photo).</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
+}
+function pushCardCoach() {
+const st = pushStatus();
+if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications coach activées sur cet appareil</span><span class="t-13 c-muted">Messages d’élèves, douleurs signalées, semaines terminées, bilan du lundi matin.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
+if (st === 'denied') return '<div class="card"><h2>🔕 Notifications bloquées</h2><span class="t-13 c-muted">Autorise les notifications pour ce site dans les réglages du navigateur.</span></div>';
+if (st !== 'off') return '<div class="card"><h2>🔔 Notifications coach</h2><span class="t-13 c-muted">Ce navigateur ne gère pas les notifications. Utilise Chrome ou Safari sur ton ordinateur.</span></div>';
+return '<div class="card push-card"><h2>🔔 Notifications coach</h2><span class="t-13 c-muted" style="line-height:1.5">Sois prévenu sur cet appareil quand un élève t’écrit, signale une douleur ou termine sa semaine, et reçois le bilan de la semaine le lundi matin.</span><div class="row"><button class="btn primary small" data-act="push-on">Activer sur cet appareil</button></div></div>';
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
-const d = e.data || {}; if (!d.nav || S.role !== 'student') return;
+const d = e.data || {}; if (!d.nav) return;
+if (S.role === 'coach') { const t = ['activite', 'cmessages', 'eleves'].includes(d.nav) ? d.nav : 'activite'; ACT.go({ dataset: { to: t } }); return; }
+if (S.role !== 'student') return;
 S.screen = d.nav; render(); window.scrollTo(0, 0);
 if (d.nav === 'messages') q(sb.from('messages').select('id,author,body,created_at').eq('student_id', S.me.id).order('created_at', { ascending: true }).limit(300), true).then((m) => { S.messages = m || S.messages; render(); }).catch(() => null);
 });
@@ -1543,7 +1553,7 @@ return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma f
 function viewCompte() {
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
-${S.role === 'student' ? pushCard(false) : ''}
+${pushCard(false)}
 ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
 <label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
