@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '13 décembre · 21 h 00';
+const APP_VERSION = '20 décembre · 21 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2617,6 +2617,7 @@ ${ipPackBar(st)}
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="field" style="flex:0 0 140px">Nombre de séances<input class="input" id="ip-pack-n" type="number" min="1" value="${st.pack ? st.pack.sessions_total : 10}"></label><label class="row" style="gap:6px;height:46px"><input type="checkbox" id="ip-pack-paid"> Déjà payé</label><button class="btn primary small" data-act="ip-pack-new" data-id="${c.id}" style="height:46px">Créer le pack</button></div>
 </details>
 ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-paid" data-id="${st.pack.id}" style="align-self:flex-start">Marquer le pack comme payé</button>` : ''}
+${st.pack && !st.done.some((x) => x.pack_id === st.pack.id) ? `<button class="link-btn ${S.coach.packDel === st.pack.id ? 'c-red' : 'c-muted'}" data-act="ip-pack-del" data-id="${st.pack.id}" style="align-self:flex-start">${S.coach.packDel === st.pack.id ? 'Confirmer : supprimer définitivement ce pack' : 'Supprimer ce pack (créé par erreur)'}</button>` : ''}
 <label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
 </div>
 ${viewAthlete('ip', c.id, c.name)}
@@ -2672,6 +2673,13 @@ async 'ip-pack-new'(el) {
 const C = S.coach; const n = parseInt(document.getElementById('ip-pack-n').value, 10); const paid = document.getElementById('ip-pack-paid').checked;
 if (!(n > 0)) { toast('Nombre de séances invalide.', true); return; }
 try { const p = await q(sb.from('ip_packs').insert({ client_id: el.dataset.id, sessions_total: n, paid, paid_on: paid ? isoDay(new Date()) : null }).select('*').single()); C.ip.packs.push(p); toast(`Pack de ${n} séances créé`); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pack-del'(el) {
+const C = S.coach; const id = el.dataset.id;
+if (C.packDel !== id) { C.packDel = id; render(); return; }
+C.packDel = null;
+if (C.ip.sessions.some((x) => x.pack_id === id)) { toast('Ce pack contient déjà des séances.', true); render(); return; }
+try { await q(sb.from('ip_packs').delete().eq('id', id)); C.ip.packs = C.ip.packs.filter((p) => p.id !== id); toast('Pack supprimé'); render(); } catch (e) { render(); }
 },
 async 'ip-pack-paid'(el) {
 const C = S.coach; const p = C.ip.packs.find((x) => x.id === el.dataset.id); if (!p) return;
