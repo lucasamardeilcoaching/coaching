@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 21 h 15';
+const APP_VERSION = '20 décembre · 21 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2622,7 +2622,7 @@ return `<div class="row between" style="gap:10px;flex-wrap:wrap"><button class="
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field" style="flex:0 0 200px">Paiement<select class="input" data-ip-bill="${c.id}"><option value="pack" ${ipPerSess(c) ? '' : 'selected'}>Pack de séances</option><option value="session" ${ipPerSess(c) ? 'selected' : ''}>À la séance</option></select></label>${ipPerSess(c) ? `<label class="field" style="flex:0 0 170px">Prix par séance (€)<input class="input" data-ip-price="${c.id}" inputmode="decimal" value="${c.session_price != null ? fmt(Number(c.session_price)) : ''}" placeholder="30"></label>${st.done.some((x) => !x.paid) ? `<button class="btn green small" data-act="ip-pay-all" data-id="${c.id}" style="height:46px">Tout marquer payé</button>` : ''}` : ''}</div>
 ${ipPerSess(c) ? ipPayBar(c, st) : `${ipPackBar(st)}
 <details class="ip-newpack"><summary class="t-13 c-lilac">${st.pack ? 'Nouveau pack (renouvellement)' : '+ Ajouter un pack de séances'}</summary>
-<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="field" style="flex:0 0 140px">Nombre de séances<input class="input" id="ip-pack-n" type="number" min="1" value="${st.pack ? st.pack.sessions_total : 10}"></label><label class="row" style="gap:6px;height:46px"><input type="checkbox" id="ip-pack-paid"> Déjà payé</label><button class="btn primary small" data-act="ip-pack-new" data-id="${c.id}" style="height:46px">Créer le pack</button></div>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="field" style="flex:0 0 140px">Nombre de séances<input class="input" id="ip-pack-n" type="number" min="1" value="${st.pack ? st.pack.sessions_total : 10}"></label><label class="field" style="flex:0 0 120px">Prix (€)<input class="input" id="ip-pack-price" inputmode="decimal" placeholder="facultatif"></label><label class="row" style="gap:6px;height:46px"><input type="checkbox" id="ip-pack-paid"> Déjà payé</label><button class="btn primary small" data-act="ip-pack-new" data-id="${c.id}" style="height:46px">Créer le pack</button></div>
 </details>
 ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-paid" data-id="${st.pack.id}" style="align-self:flex-start">Marquer le pack comme payé</button>` : ''}
 ${st.pack && !st.done.some((x) => x.pack_id === st.pack.id) ? `<button class="link-btn ${S.coach.packDel === st.pack.id ? 'c-red' : 'c-muted'}" data-act="ip-pack-del" data-id="${st.pack.id}" style="align-self:flex-start">${S.coach.packDel === st.pack.id ? 'Confirmer : supprimer définitivement ce pack' : 'Supprimer ce pack (créé par erreur)'}</button>` : ''}`}
@@ -2680,7 +2680,7 @@ try { await q(sb.from('ip_clients').delete().eq('id', c.id)); C.ip.clients = C.i
 async 'ip-pack-new'(el) {
 const C = S.coach; const n = parseInt(document.getElementById('ip-pack-n').value, 10); const paid = document.getElementById('ip-pack-paid').checked;
 if (!(n > 0)) { toast('Nombre de séances invalide.', true); return; }
-try { const p = await q(sb.from('ip_packs').insert({ client_id: el.dataset.id, sessions_total: n, paid, paid_on: paid ? isoDay(new Date()) : null }).select('*').single()); C.ip.packs.push(p); toast(`Pack de ${n} séances créé`); render(); } catch (e) { /* toast */ }
+try { const p = await q(sb.from('ip_packs').insert({ client_id: el.dataset.id, sessions_total: n, paid, paid_on: paid ? isoDay(new Date()) : null, ...(num((document.getElementById('ip-pack-price') || {}).value) != null ? { price: num(document.getElementById('ip-pack-price').value) } : {}) }).select('*').single()); C.ip.packs.push(p); toast(`Pack de ${n} séances créé`); render(); } catch (e) { /* toast */ }
 },
 async 'ip-sess-pay'(el) {
 const C = S.coach; const x = C.ip.sessions.find((y) => y.id === el.dataset.id); if (!x) return;
@@ -2691,6 +2691,16 @@ async 'ip-pay-all'(el) {
 const C = S.coach; const cid = el.dataset.id; const due = C.ip.sessions.filter((x) => x.client_id === cid && x.status === 'done' && !x.paid); if (!due.length) return;
 const patch = { paid: true, paid_on: isoDay(new Date()) };
 try { await q(sb.from('ip_sessions').update(patch).in('id', due.map((x) => x.id))); due.forEach((x) => Object.assign(x, patch)); toast(`${due.length} séance${due.length > 1 ? 's' : ''} marquée${due.length > 1 ? 's' : ''} payée${due.length > 1 ? 's' : ''}`); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pay-month'(el) {
+const C = S.coach; const m = C.payMonth || curMonth(); const due = C.ip.sessions.filter((x) => x.client_id === el.dataset.id && x.status === 'done' && !x.paid && String(x.session_date).slice(0, 7) === String(m).slice(0, 7)); if (!due.length) return;
+const patch = { paid: true, paid_on: isoDay(new Date()) };
+try { await q(sb.from('ip_sessions').update(patch).in('id', due.map((x) => x.id))); due.forEach((x) => Object.assign(x, patch)); toast('Séances marquées payées'); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pack-toggle'(el) {
+const C = S.coach; const p = C.ip.packs.find((x) => x.id === el.dataset.id); if (!p) return;
+const patch = { paid: !p.paid, paid_on: !p.paid ? isoDay(new Date()) : null };
+try { await q(sb.from('ip_packs').update(patch).eq('id', p.id)); Object.assign(p, patch); toast(patch.paid ? 'Pack marqué payé' : 'Pack remis à régler'); render(); } catch (e) { /* toast */ }
 },
 async 'ip-pack-del'(el) {
 const C = S.coach; const id = el.dataset.id;
@@ -2742,6 +2752,12 @@ document.addEventListener('input', (ev) => {
 if (!ev.target.matches || !ev.target.matches('[data-ipl]')) return;
 let ex = 0, se = 0; document.querySelectorAll('[data-ipl][data-k=name]').forEach((e) => { if (e.value.trim()) { ex++; const s2 = document.querySelector(`[data-ipl="${e.dataset.ipl}"][data-k=sets]`); se += parseInt(s2 && s2.value, 10) || 0; } });
 const a = document.getElementById('ipf-ex'), b = document.getElementById('ipf-sets'); if (a) a.placeholder = ex || ''; if (b) b.placeholder = se || '';
+});
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-ip-pack-price]')) return;
+const C = S.coach; const p = C.ip && C.ip.packs.find((x) => x.id === t.dataset.ipPackPrice); if (!p) return;
+const v = num(t.value); if (t.value.trim() && (v == null || v < 0)) { toast('Prix invalide.', true); return; }
+q(sb.from('ip_packs').update({ price: v }).eq('id', p.id)).then(() => { p.price = v; toast('Prix du pack enregistré'); render(); }).catch(() => null);
 });
 document.addEventListener('change', (ev) => {
 const t = ev.target; if (!t.matches || !t.matches('[data-ip-bill],[data-ip-price]')) return;
@@ -2816,7 +2832,7 @@ try {
 const [plans, pays] = await Promise.all([q(sb.from('billing_plans').select('*')), q(sb.from('payments').select('*').order('paid_on', { ascending: false }))]);
 C.pay = { plans: plans || [], pays: (pays || []).filter((p) => p.month) };
 } catch (e) { C.pay = C.pay || { plans: [], pays: [] }; }
-render();
+await loadIp();
 }
 function payState(stuId, month) {
 const P = S.coach.pay; const plan = P.plans.find((p) => p.student_id === stuId); const price = plan ? num(plan.monthly_price) || 0 : 0;
@@ -2825,12 +2841,38 @@ const paid = list.reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
 const st = price <= 0 ? 'free' : (paid >= price - 0.005 ? 'ok' : (paid > 0 ? 'part' : 'due'));
 return { price, list, paid, left: Math.max(0, price - paid), st };
 }
+function ipPayRows(m) {
+const I = S.coach.ip; if (!I) return [];
+const inM = (d) => String(d || '').slice(0, 7) === String(m).slice(0, 7);
+return I.clients.map((c) => {
+if (ipPerSess(c)) {
+const ses = I.sessions.filter((x) => x.client_id === c.id && x.status === 'done' && inM(x.session_date)).sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)));
+if (!ses.length) return null;
+const exp = ses.reduce((a, x) => a + ipPrice(c, x), 0); const got = ses.filter((x) => x.paid).reduce((a, x) => a + ipPrice(c, x), 0);
+return { c, kind: 'session', ses, exp, got, left: exp - got };
+}
+const packs = I.packs.filter((p) => p.client_id === c.id && (inM(p.created_at) || inM(p.paid_on) || !p.paid));
+if (!packs.length) return null;
+const exp = packs.reduce((a, p) => a + (num(p.price) || 0), 0); const got = packs.filter((p) => p.paid).reduce((a, p) => a + (num(p.price) || 0), 0);
+return { c, kind: 'pack', packs, exp, got, left: exp - got };
+}).filter(Boolean);
+}
+function viewIpPayCard(r) {
+const st = r.left > 0.005 ? (r.got > 0 ? 'part' : 'due') : 'ok';
+const tag = { ok: '<span class="tag done">Payé ✓</span>', part: '<span class="tag run">Partiel</span>', due: '<span class="tag pain">À payer</span>' }[st];
+const body = r.kind === 'session'
+? `<div class="pay-list">${r.ses.map((x) => `<div class="row between pay-line"><span class="t-14">Séance du ${new Date(x.session_date + 'T12:00:00').toLocaleDateString('fr-FR')} · <strong>${eur(ipPrice(r.c, x))}</strong>${x.paid && x.paid_on ? ` <span class="c-muted">· payée le ${new Date(x.paid_on + 'T12:00:00').toLocaleDateString('fr-FR')}</span>` : ''}</span><button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}">${x.paid ? 'Payée ✓' : '<span class="c-red">À régler</span>'}</button></div>`).join('')}</div>${r.ses.some((x) => !x.paid) ? `<button class="btn green small" data-act="ip-pay-month" data-id="${r.c.id}" style="align-self:flex-start">Tout marquer payé</button>` : ''}`
+: `<div class="pay-list">${r.packs.map((p) => `<div class="row between pay-line" style="gap:8px;flex-wrap:wrap"><span class="t-14">Pack de ${p.sessions_total} séances <span class="c-muted">· créé le ${new Date(String(p.created_at).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR')}${p.paid && p.paid_on ? ' · payé le ' + new Date(p.paid_on + 'T12:00:00').toLocaleDateString('fr-FR') : ''}</span></span><span class="row" style="gap:8px;align-items:center"><label class="pay-price t-12 c-muted">Prix <input class="input" data-ip-pack-price="${p.id}" inputmode="decimal" value="${p.price != null ? fmt(num(p.price)) : ''}" placeholder="0"> €</label><button class="btn small ${p.paid ? 'green' : 'dark'}" data-act="ip-pack-toggle" data-id="${p.id}">${p.paid ? 'Payé ✓' : '<span class="c-red">À régler</span>'}</button></span></div>`).join('')}</div>`;
+const sub = r.kind === 'session' ? `À la séance · ${r.ses.length} séance${r.ses.length > 1 ? 's' : ''} ce mois-ci · ${eur(r.got)} payés sur ${eur(r.exp)}` : `Pack de séances${r.exp ? ` · ${eur(r.got)} payés sur ${eur(r.exp)}` : ' · indique le prix du pack'}`;
+return `<div class="card pay-card"><div class="row between" style="gap:10px;flex-wrap:wrap"><span class="col"><span class="t-17 t-strong">${esc(r.c.name)} <span class="tag todo" style="vertical-align:middle">Présentiel</span></span><span class="t-13 c-muted">${sub}${r.left > 0.005 ? ` · reste <strong class="c-red">${eur(r.left)}</strong>` : ''}</span></span>${tag}</div>${r.exp > 0 ? `<div class="ip-bar"><i style="width:${Math.min(100, Math.round(r.got / r.exp * 100))}%;${st === 'ok' ? 'background:linear-gradient(90deg,#4FB884,#9FE3BC)' : ''}"></i></div>` : ''}${body}</div>`;
+}
 function viewPayments() {
 const C = S.coach; const P = C.pay; const head = '<div class="head"><span class="kicker">Espace coach · visible uniquement par toi</span><h1>Paiements</h1></div>';
 if (!P) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const m = C.payMonth || curMonth();
 const rows = C.students.map((s) => ({ s, ...payState(s.id, m) }));
-const exp = rows.reduce((a, r) => a + r.price, 0), got = rows.reduce((a, r) => a + Math.min(r.paid, r.price > 0 ? r.paid : r.paid), 0), left = rows.reduce((a, r) => a + r.left, 0);
+const ipRows = ipPayRows(m);
+const exp = rows.reduce((a, r) => a + r.price, 0) + ipRows.reduce((a, r) => a + r.exp, 0), got = rows.reduce((a, r) => a + Math.min(r.paid, r.price > 0 ? r.paid : r.paid), 0) + ipRows.reduce((a, r) => a + r.got, 0), left = rows.reduce((a, r) => a + r.left, 0) + ipRows.reduce((a, r) => a + Math.max(0, r.left), 0);
 const tag = { ok: '<span class="tag done">Payé ✓</span>', part: '<span class="tag run">Partiel</span>', due: '<span class="tag pain">À payer</span>', free: '<span class="tag todo">Gratuit</span>' };
 const today = isoDay(new Date());
 const hist = [...Array(6)].map((_, i) => addMonth(curMonth(), -5 + i));
@@ -2850,6 +2892,7 @@ ${r.st === 'free' && !r.list.length ? '' : `<div class="row pay-add" style="gap:
 <button class="btn primary small" data-act="pay-add" data-id="${r.s.id}" style="height:46px">+ Ajouter</button>
 </div>`}
 </div>`).join('')}
+${ipRows.length ? `<span class="section-label">Présentiel</span>${ipRows.map(viewIpPayCard).join('')}` : ''}
 <div class="card"><h2>Historique (6 derniers mois)</h2><div class="ed-table-wrap"><table class="pay-hist"><thead><tr><th>Élève</th>${hist.map((h) => `<th>${monthShort(h)}</th>`).join('')}</tr></thead><tbody>${C.students.map((s) => `<tr><td>${esc(s.nickname)}</td>${hist.map((h) => { const x = payState(s.id, h); const first = C.pay.pays.filter((p) => p.student_id === s.id).map((p) => p.month).sort()[0] || curMonth(); if (h < first && !x.list.length) return '<td class="pay-h"><span class="c-muted">—</span></td>'; return `<td class="pay-h ${x.st}">${x.st === 'free' ? '—' : `${eur(x.paid)}<small> / ${eur(x.price)}</small>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><span class="t-12 c-muted">« — » : mois avant le début du suivi des paiements. Le tarif affiché pour les mois passés est le tarif actuel.</span></div>
 </div>`;
 }
