@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 21 h 45';
+const APP_VERSION = '20 décembre · 22 h 00';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -151,7 +151,7 @@ loadRecapBgSetting();
 sb.rpc('my_ex_muscles').then(({ data }) => { S.exMus = {}; (data || []).forEach((r) => { S.exMus[norm(r.name)] = r.muscles; }); render(); }).catch(() => null);
 sb.from('measurements').select('*').eq('student_id', S.me.id).order('month').then(({ data }) => { S.meas = data || []; render(); }).catch(() => { S.meas = []; });
 S.scale = S.me.effort_scale === 'RPE' ? 'RPE' : 'RIR';
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at,starts_on').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(3));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,coach_message,published_at,starts_on,is_rest').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(3));
 const todayIso = isoDay(new Date());
 const avail = progs.filter((p) => !p.starts_on || p.starts_on <= todayIso); const upcoming = progs.filter((p) => p.starts_on && p.starts_on > todayIso);
 S.cur = avail[0] || null; S.prev = avail[1] || null; S.next = upcoming.length ? upcoming[upcoming.length - 1] : null;
@@ -530,6 +530,7 @@ const st = days.map((d) => num((S.logs[d.iso] || {}).steps)).filter((v) => v != 
 const avgS = st.length ? fmt(Math.round(st.reduce((a, b) => a + b, 0) / st.length), 0) + ' pas' : '—';
 return `<div class="screen">
 <div class="head"><span class="kicker">${wkKicker(S.cur)}</span><h1 class="lg">Ta semaine</h1></div>
+${S.cur.is_rest ? restCard(S.cur, false) : ''}
 ${S.sessions.map((s) => { const k = sessStats(s); const cls = k.status === 'Fait' ? 'done' : (k.status === 'En cours' ? 'run' : 'todo'); return `<button class="tap card row between" data-act="open-session" data-id="${s.id}" style="flex-direction:row;min-height:64px"><span class="col"><span class="t-15 t-strong">${esc(s.name)}</span><span class="t-12 c-muted">${s.ex.length} exercices · ${k.done}/${k.total} séries</span></span><span class="row" style="gap:10px;align-items:center">${anaMini(s)}<span class="tag ${cls}">${k.status}</span></span></button>`; }).join('')}
 ${S.next ? nextWeekCard(false) : ''}
 <div class="card"><h2>Pas de la semaine</h2><span class="t-12 c-muted">Ton poids se note maintenant sur l’accueil (pesée à jeun du matin).</span>
@@ -566,7 +567,7 @@ ${exHtml}
 }
 function viewIdle() {
 const sess = sessById(S.selSession);
-if (!sess) return `<div class="screen"><div class="head"><h1>Séance</h1></div><div class="card"><p class="empty">Aucune séance prévue pour l’instant.</p></div></div>`;
+if (!sess) return `<div class="screen"><div class="head"><h1>Séance</h1></div>${S.cur && S.cur.is_rest ? restCard(S.cur, false) : '<div class="card"><p class="empty">Aucune séance prévue pour l’instant.</p></div>'}</div>`;
 const k = sessStats(sess);
 const pos = S.sessions.indexOf(sess) + 1;
 const label = k.status === 'Fait' ? 'Revoir / modifier la séance' : (k.done ? 'Reprendre la séance' : 'Lancer la séance');
@@ -825,9 +826,14 @@ ${st(3, 'Choisis ton raccourci', 'Sélectionne <b>« Pas coaching »</b>. C’es
 }
 /* ----- semaine suivante (publiée, disponible à partir du lundi) ----- */
 const dateLong = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const REST_TXT = 'Pas d’entraînement prévu : ton corps récupère et progresse aussi pendant le repos. Dors bien, mange bien, bouge un peu (marche, mobilité). Continue ta pesée le matin et ton check-in du dimanche.';
+function restCard(p, next) {
+return `<div class="card rest-card" style="background:linear-gradient(135deg,rgba(111,211,160,.16),rgba(111,211,160,.04));border:1px solid rgba(111,211,160,.35)"><span class="kicker" style="color:#6FD3A0">${next ? 'Semaine suivante · ' : ''}${esc(p.week_label)}${next && p.starts_on ? ' · à partir de ' + dateLong(p.starts_on) : ''}</span><h2 style="margin:2px 0 0">🌴 Semaine de pause</h2><span class="t-14" style="line-height:1.5">${REST_TXT}</span></div>`;
+}
 function nextWeekCard(compact) {
 const n = S.next; if (!n) return '';
 const when = dateLong(n.starts_on);
+if (n.is_rest) return compact ? `<button class="tap card row next-card" data-act="go" data-to="semaine" style="flex-direction:row"><span style="font-size:24px">🌴</span><span class="col grow"><span class="t-14 t-strong">Semaine ${esc(n.week_label)} : semaine de pause</span><span class="t-13 c-muted">À partir de ${when} · récupération</span></span><span class="c-lilac">→</span></button>` : restCard(n, true);
 if (compact) return `<button class="tap card row next-card" data-act="go" data-to="semaine" style="flex-direction:row"><span style="font-size:24px">📅</span><span class="col grow"><span class="t-14 t-strong">Ta semaine ${esc(n.week_label)} est prête</span><span class="t-13 c-muted">Découvre-la dès maintenant · séances à lancer à partir de ${when}</span></span><span class="c-lilac">→</span></button>`;
 return `<div class="card next-card"><div class="row between" style="gap:8px;align-items:flex-start"><span class="col"><span class="kicker">Semaine suivante · ${esc(n.week_label)}${n.block_week ? ` · Semaine ${n.block_week} / ${cycLen(n)}` : ''}</span><h2 style="margin:2px 0 0">Disponible ${when}</h2></span><span class="tag todo">🔒 À partir de lundi</span></div>
 <span class="t-13 c-muted">Tu peux déjà regarder ce qui t’attend. Les séances se lancent à partir de ${when}.</span>
@@ -838,7 +844,8 @@ ${(S.nextSessions || []).map((x) => { const open = S.nextOpen === x.id; return `
 function todayCard(nx, allDone) {
 const it = []; const dow = (new Date().getDay() + 6) % 7; const today = isoDay(new Date());
 const doneToday = S.sessions.filter((x) => { const d = S.done[x.id]; return d && d.performed_at && isoDay(new Date(d.performed_at)) === today && (d.duration_s != null || sessStats(x).status === 'Fait'); });
-if (!S.run && doneToday.length) it.push({ done: true, t: `Séance du jour : ${doneToday.map((x) => esc(x.name)).join(' + ')}` });
+if (S.cur && S.cur.is_rest && !S.sessions.length) it.push({ done: true, t: '🌴 Semaine de pause : repos et récupération' });
+else if (!S.run && doneToday.length) it.push({ done: true, t: `Séance du jour : ${doneToday.map((x) => esc(x.name)).join(' + ')}` });
 else if (!S.run) {
 if (nx) it.push({ done: false, t: `Séance : ${esc(nx.name)}`, sub: `${nx.ex.length} exercices · ${nx.setsTotal} séries${sessStats(nx).status === 'En cours' ? ' · à terminer' : ''}`, btn: `<button class="btn primary small" data-act="open-session" data-id="${nx.id}">${sessStats(nx).status === 'En cours' ? 'Reprendre' : 'Lancer'}</button>` });
 else if (allDone) it.push({ done: true, t: 'Toutes tes séances de la semaine' });
@@ -1102,7 +1109,7 @@ if (d.nav === 'messages') q(sb.from('messages').select('id,author,body,created_a
 /* ----- motivation : série, badges, récap du mois ----- */
 async function loadMotiv(after) {
 try {
-const progs = (await q(sb.from('programs').select('id,week_label,week_order,starts_on').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(200), true)) || [];
+const progs = (await q(sb.from('programs').select('id,week_label,week_order,starts_on,is_rest').eq('student_id', S.me.id).eq('archived', false).or('status.eq.published,publish_at.lte.' + new Date().toISOString()).order('week_order', { ascending: false }).limit(200), true)) || [];
 const tdy = isoDay(new Date()); progs.splice(0, progs.length, ...progs.filter((p) => !p.starts_on || p.starts_on <= tdy)); const ids = progs.map((p) => p.id);
 const pss = ids.length ? (await q(sb.from('planned_sessions').select('id,program_id').in('program_id', ids), true)) || [] : [];
 const psIds = pss.map((p) => p.id);
@@ -1117,7 +1124,7 @@ render();
 function streaks() {
 const M = S.motiv; if (!M) return { cur: 0, best: 0 };
 const doneSet = new Set(M.dss.map((d) => d.planned_session_id));
-const full = M.progs.map((p) => { const ps = M.pss.filter((x) => x.program_id === p.id); return ps.length > 0 && ps.every((x) => doneSet.has(x.id)); });
+const full = M.progs.filter((p) => !p.is_rest).map((p) => { const ps = M.pss.filter((x) => x.program_id === p.id); return ps.length > 0 && ps.every((x) => doneSet.has(x.id)); });
 let i = 0; if (full.length && !full[0]) i = 1; let cur = 0; while (i < full.length && full[i]) { cur++; i++; }
 let best = 0, run = 0; for (let j = full.length - 1; j >= 0; j--) { run = full[j] ? run + 1 : 0; best = Math.max(best, run); }
 return { cur, best, curFull: !!full[0] };
@@ -1696,7 +1703,7 @@ const keep = C.ed && C.ed.stu === stu ? C.ed : null;
 C.ed = { stu, progs: keep ? keep.progs : null, pid: pid || (keep && keep.pid) || null, sessions: null };
 render();
 try {
-const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at,archived,starts_on').eq('student_id', stu).order('week_order', { ascending: false }));
+const progs = await q(sb.from('programs').select('id,week_label,week_order,block_week,cycle_len,status,coach_message,published_at,publish_at,archived,starts_on,is_rest').eq('student_id', stu).order('week_order', { ascending: false }));
 if (C.stu !== stu) return;
 C.ed.progs = progs || []; C.ed.showHidden = keep ? keep.showHidden : false;
 if (!C.ed.pid || !C.ed.progs.some((p) => p.id === C.ed.pid && (!p.archived || C.ed.showHidden))) { const v = C.ed.progs.find((p) => !p.archived); C.ed.pid = v ? v.id : null; }
@@ -1743,6 +1750,7 @@ ${head}
 <label class="field" style="flex:0 0 180px">Nom de la semaine<input class="input" data-ed="prog" data-id="${p.id}" data-f="week_label" value="${esc(p.week_label)}"></label>
 <label class="field" style="flex:0 0 172px">Semaine du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="block_week"><option value="">Aucune</option>${Array.from({ length: cycLen(p) }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(p.block_week) === n ? 'selected' : ''}>Semaine ${n} / ${cycLen(p)}</option>`).join('')}</select></label>
 <label class="field" style="flex:0 0 130px">Durée du cycle<select class="input" data-ed="prog" data-id="${p.id}" data-f="cycle_len">${[4, 8, 12].map((n) => `<option value="${n}" ${cycLen(p) === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></label>
+<label class="row rest-toggle" style="gap:8px;align-items:center;flex:0 0 auto;padding:10px 12px;border-radius:12px;background:${p.is_rest ? 'rgba(111,211,160,.14)' : 'rgba(255,255,255,.04)'}"><input type="checkbox" data-ed="prog" data-id="${p.id}" data-f="is_rest" ${p.is_rest ? 'checked' : ''}> <span class="t-14 t-strong">🌴 Semaine de pause</span></label>
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? (p.starts_on && p.starts_on > isoDay(new Date()) ? `Visible dès maintenant · séances lançables à partir du ${dateLong(p.starts_on)}.` : 'Tes modifications sont visibles tout de suite.') : 'Publie-la maintenant ou programme sa publication.'}</span>${pub || ws.key === 'sched' ? `<label class="t-12 c-muted" style="display:flex;gap:6px;align-items:center;margin-top:4px">Séances lançables à partir du <input type="date" class="input" style="height:32px;width:auto;padding:0 8px" data-ed="prog" data-id="${p.id}" data-f="starts_on" value="${esc(p.starts_on || '')}"></label>` : ''}</span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 <button class="btn dark small" data-act="wr-open" data-stu="${stu.id}" data-prog="${p.id}">📊 Récap de la semaine</button>
@@ -1828,7 +1836,7 @@ if (Object.keys(patch).length) { await q(sb.from('planned_lines').update(patch).
 if (el.tagName === 'SELECT' || f === 'exercise') render();
 }
 else if (kind === 'sess') { const s = edSess(id); if (s) s[f] = v; }
-else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'cycle_len' && p && v && p.block_week > v) { p.block_week = v; await q(sb.from('programs').update({ block_week: v }).eq('id', id)); } if (f === 'week_label' || f === 'block_week' || f === 'cycle_len') render(); }
+else { const p = ed.progs.find((x) => x.id === id); if (p) p[f] = v; if (f === 'is_rest') { render(); toast(v ? 'Semaine de pause : l’élève verra une semaine de repos' : 'Semaine normale'); } if (f === 'cycle_len' && p && v && p.block_week > v) { p.block_week = v; await q(sb.from('programs').update({ block_week: v }).eq('id', id)); } if (f === 'week_label' || f === 'block_week' || f === 'cycle_len') render(); }
 edSaved(true);
 } catch (e) { edSaved(false); }
 }
