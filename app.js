@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 21 h 30';
+const APP_VERSION = '20 décembre · 21 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2857,6 +2857,29 @@ const exp = packs.reduce((a, p) => a + (num(p.price) || 0), 0); const got = pack
 return { c, kind: 'pack', packs, exp, got, left: exp - got };
 }).filter(Boolean);
 }
+function payChart() {
+const C = S.coach; const sel = C.payMonth || curMonth(); const small = window.innerWidth < 640; const N = small ? 6 : 12; const fs = small ? 17 : 11;
+const months = [...Array(N)].map((_, i) => addMonth(curMonth(), -(N - 1) + i));
+const I = C.ip || { clients: [], sessions: [], packs: [] }; const k7 = (d) => String(d || '').slice(0, 7);
+const data = months.map((m) => {
+const on = C.pay.pays.filter((p) => k7(p.month) === k7(m)).reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
+const ses = I.sessions.filter((x) => x.paid && k7(x.paid_on) === k7(m)).reduce((a, x) => a + ipPrice(I.clients.find((c) => c.id === x.client_id), x), 0);
+const pk = I.packs.filter((p) => p.paid && k7(p.paid_on) === k7(m)).reduce((a, p) => a + (num(p.price) || 0), 0);
+return { m, on, ip: ses + pk, tot: on + ses + pk };
+});
+const max = Math.max(50, ...data.map((d) => d.tot)); const step = max > 1000 ? 500 : max > 400 ? 100 : 50; const top = Math.ceil(max / step) * step;
+const W = 760, H = 260, L = 44, R = 8, T = 22, B = 30; const cw = (W - L - R) / N; const bw = Math.min(38, cw * 0.62);
+const y = (v) => T + (H - T - B) * (1 - v / top);
+const grid = [...Array(Math.floor(top / step) + 1)].map((_, i) => { const v = i * step; return `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,${v ? .07 : .18})"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="rgba(255,255,255,.45)">${fmt(v)}</text>`; }).join('');
+const withData = data.filter((d) => d.tot > 0); const avg = withData.length ? withData.reduce((a, d) => a + d.tot, 0) / withData.length : 0;
+const bars = data.map((d, i) => { const x = L + i * cw + (cw - bw) / 2; const cur = k7(d.m) === k7(sel); const hOn = y(0) - y(d.on), hIp = y(0) - y(d.ip);
+return `<g data-act="pay-month-set" data-m="${d.m}" style="cursor:pointer"><rect x="${L + i * cw}" y="${T}" width="${cw}" height="${H - T - B}" fill="${cur ? 'rgba(184,166,255,.08)' : 'transparent'}"/>${d.on ? `<rect x="${x}" y="${y(d.on)}" width="${bw}" height="${hOn}" rx="3" fill="#B8A6FF"/>` : ''}${d.ip ? `<rect x="${x}" y="${y(d.on + d.ip)}" width="${bw}" height="${hIp}" rx="3" fill="#6FD3A0"/>` : ''}${d.tot ? `<text x="${x + bw / 2}" y="${y(d.tot) - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff">${fmt(Math.round(d.tot))}</text>` : ''}<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="${fs}" fill="${cur ? '#B8A6FF' : 'rgba(255,255,255,.55)'}" font-weight="${cur ? 700 : 400}">${monthShort(d.m)}</text></g>`; }).join('');
+const avgLine = avg ? `<line x1="${L}" x2="${W - R}" y1="${y(avg)}" y2="${y(avg)}" stroke="#F5C26B" stroke-dasharray="5 5" stroke-width="1.5"/><text x="${W - R}" y="${y(avg) - 5}" text-anchor="end" font-size="${fs}" fill="#F5C26B">moyenne ${fmt(Math.round(avg))} €</text>` : '';
+const total = data.reduce((a, d) => a + d.tot, 0);
+return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h2>📊 Encaissé par mois</h2><span class="t-13 c-muted">${N} derniers mois · <strong style="color:#fff">${eur(total)}</strong></span></div>
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Encaissé par mois sur ${N} mois">${grid}${bars}${avgLine}</svg>
+<div class="row" style="gap:16px;flex-wrap:wrap" class="t-12"><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B8A6FF;margin-right:6px"></span>En ligne</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#6FD3A0;margin-right:6px"></span>Présentiel</span><span class="t-12 c-muted">Touche une colonne pour voir le mois.</span></div></div>`;
+}
 function viewIpPayCard(r) {
 const st = r.left > 0.005 ? (r.got > 0 ? 'part' : 'due') : 'ok';
 const tag = { ok: '<span class="tag done">Payé ✓</span>', part: '<span class="tag run">Partiel</span>', due: '<span class="tag pain">À payer</span>' }[st];
@@ -2894,9 +2917,11 @@ ${r.st === 'free' && !r.list.length ? '' : `<div class="row pay-add" style="gap:
 </div>`).join('')}
 ${ipRows.length ? `<span class="section-label">Présentiel</span>${ipRows.map(viewIpPayCard).join('')}` : ''}
 <div class="card"><h2>Historique (6 derniers mois)</h2><div class="ed-table-wrap"><table class="pay-hist"><thead><tr><th>Élève</th>${hist.map((h) => `<th>${monthShort(h)}</th>`).join('')}</tr></thead><tbody>${C.students.map((s) => `<tr><td>${esc(s.nickname)}</td>${hist.map((h) => { const x = payState(s.id, h); const first = C.pay.pays.filter((p) => p.student_id === s.id).map((p) => p.month).sort()[0] || curMonth(); if (h < first && !x.list.length) return '<td class="pay-h"><span class="c-muted">—</span></td>'; return `<td class="pay-h ${x.st}">${x.st === 'free' ? '—' : `${eur(x.paid)}<small> / ${eur(x.price)}</small>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><span class="t-12 c-muted">« — » : mois avant le début du suivi des paiements. Le tarif affiché pour les mois passés est le tarif actuel.</span></div>
+${payChart()}
 </div>`;
 }
 const PAY_ACT = {
+'pay-month-set'(el) { S.coach.payMonth = el.dataset.m; render(); window.scrollTo(0, 0); },
 'pay-month'(el) { const C = S.coach; const k = parseInt(el.dataset.k, 10); C.payMonth = k === 0 ? curMonth() : addMonth(C.payMonth || curMonth(), k); render(); },
 async 'pay-add'(el) {
 const C = S.coach; const id = el.dataset.id; const m = C.payMonth || curMonth(); const g = (k) => (document.getElementById(`pa-${k}-${id}`) || {}).value || '';
