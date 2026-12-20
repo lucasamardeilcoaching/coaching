@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 22 h 00';
+const APP_VERSION = '20 décembre · 22 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1737,7 +1737,8 @@ if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div cl
 const p = ed.progs.find((x) => x.id === ed.pid);
 const nHid = ed.progs.filter((w) => w.archived).length;
 const weeks = `<div class="ed-weeks">${ed.progs.filter((w) => !w.archived || ed.showHidden || w.id === ed.pid).map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}<span class="wk-eye" role="button" tabindex="0" data-act="ed-quick-hide" data-id="${w.id}" title="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}" aria-label="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}">${w.archived ? '👁' : '🙈'}</span></button>`).join('')}${nHid ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
-const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
+const clip = edClip();
+const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px">${clip ? `<button class="btn green small" data-act="ed-paste">📥 Coller ${esc(clip.label)}${clip.nick ? ' (' + esc(clip.nick) + ')' : ''}</button>` : ''}<button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${ed.progs.length ? `<div class="ed-top">${weeks}${toolbar}</div>` : toolbar}<div class="card"><p class="empty">${nHid && nHid === ed.progs.length ? `Toutes les semaines de ${esc(stu.nickname)} sont masquées. Clique sur « Voir les semaines masquées » pour les retrouver, ou crée une nouvelle semaine.` : `Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.`}</p></div></div>`;
 const ws = weekStatus(p); const pub = ws.key === 'pub';
 const scale = stu.effort_scale === 'RPE' ? 'RPE' : 'RIR'; const step = Number(C.me && C.me.load_step) || 2.5;
@@ -1754,6 +1755,7 @@ ${head}
 <span class="col grow" style="min-width:200px"><span class="t-14 t-strong">${p.archived ? 'Masquée : ' + esc(stu.nickname) + ' ne la voit pas' : pub ? 'Publiée : ' + esc(stu.nickname) + ' la voit dans son app' : (ws.key === 'sched' ? 'Programmée : visible par ' + esc(stu.nickname) + ' le ' + dtFr(p.publish_at) : 'Brouillon : ' + esc(stu.nickname) + ' ne la voit pas encore')}</span><span class="t-12 c-muted">${pub ? (p.starts_on && p.starts_on > isoDay(new Date()) ? `Visible dès maintenant · séances lançables à partir du ${dateLong(p.starts_on)}.` : 'Tes modifications sont visibles tout de suite.') : 'Publie-la maintenant ou programme sa publication.'}</span>${pub || ws.key === 'sched' ? `<label class="t-12 c-muted" style="display:flex;gap:6px;align-items:center;margin-top:4px">Séances lançables à partir du <input type="date" class="input" style="height:32px;width:auto;padding:0 8px" data-ed="prog" data-id="${p.id}" data-f="starts_on" value="${esc(p.starts_on || '')}"></label>` : ''}</span>
 <span id="ed-status" class="t-13 c-muted" role="status"></span>
 <button class="btn dark small" data-act="wr-open" data-stu="${stu.id}" data-prog="${p.id}">📊 Récap de la semaine</button>
+<button class="btn dark small" data-act="ed-copy">📋 Copier cette semaine</button>
 ${p.archived ? '' : (pub ? `<button class="btn dark small" data-act="ed-unpublish">Repasser en brouillon</button>` : `<button class="btn green small" data-act="ed-publish">Publier maintenant</button>`)}
 <button class="link-btn c-red" data-act="ed-del-week">🗑 Supprimer cette semaine</button>
 ${p.archived ? '' : `<button class="link-btn" data-act="ed-hide-week">🙈 Masquer cette semaine</button>`}
@@ -1849,6 +1851,19 @@ function lineCopy(l, sessionId, pos) {
 const o = { session_id: sessionId, position: pos };
 ['exercise', 'set_type', 'variant', 'ramp', 'tempo', 'sets', 'reps', 'effort_target', 'rest', 'imposed_load', 'load_inc', 'video_url', 'is_strength'].forEach((k) => { o[k] = l[k] == null ? (k === 'is_strength' ? false : null) : l[k]; });
 return o;
+}
+function edClip() { try { return JSON.parse(localStorage.getItem('lac_week_clip') || 'null'); } catch (e) { return null; } }
+async function edPasteWeek() {
+const C = S.coach; const ed = C.ed; const clip = edClip(); if (!clip || !ed) return;
+const maxOrder = ed.progs.reduce((a, p) => Math.max(a, p.week_order || 0), 0);
+const label = (prompt(`Coller la semaine ${clip.label}${clip.nick ? ' de ' + clip.nick : ''}.\nNom de la nouvelle semaine :`, nextLabel(ed.progs[0] ? ed.progs[0].week_label : '')) || '').trim();
+if (!label) return;
+if (ed.progs.some((p) => norm(p.week_label) === norm(label))) { toast('Une semaine porte déjà ce nom.', true); return; }
+try {
+const lastV = ed.progs.find((x) => !x.archived) || ed.progs[0];
+const prog = await copyProgram(C.stu, { id: clip.id }, label, maxOrder + 1, lastV ? nextBlock(lastV) : null, lastV ? cycLen(lastV) : 4, null, false);
+toast(`Semaine ${label} collée à partir de ${clip.label} (brouillon)`); await loadEditor(prog.id);
+} catch (e) { toast('Impossible de coller cette semaine.', true); await loadEditor(); }
 }
 async function edCreateWeek(copy) {
 const C = S.coach; const ed = C.ed; const src = ed.progs.find((x) => x.id === ed.pid);
@@ -1964,6 +1979,8 @@ try { await q(sb.from('programs').update({ archived: false }).eq('id', p.id)); p
 },
 async 'ed-pick'(el) { S.coach.ed.pid = el.dataset.id; S.coach.ed.sessions = null; render(); await loadEditorWeek(); render(); },
 'ed-new'() { edCreateWeek(true); },
+'ed-copy'() { const C = S.coach; const ed = C.ed; const p = ed && ed.progs.find((x) => x.id === ed.pid); if (!p) return; const stu = C.students.find((x) => x.id === C.stu); try { localStorage.setItem('lac_week_clip', JSON.stringify({ id: p.id, label: p.week_label, nick: stu ? stu.nickname : '' })); } catch (e) { /* stockage indisponible */ } toast(`Semaine ${p.week_label} copiée : ouvre un élève puis « Coller »`); render(); },
+'ed-paste'() { edPasteWeek(); },
 'ed-new-empty'() { edCreateWeek(false); },
 async 'ed-publish'() {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === ed.pid);
