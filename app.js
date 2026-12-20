@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 21 h 00';
+const APP_VERSION = '20 décembre · 21 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2589,6 +2589,13 @@ const next = sess.filter((x) => x.status === 'planned' && x.session_date >= isoD
 return { packs, sess, done, pack, used, left: pack ? Math.max(0, pack.sessions_total - used) : 0, num, last, next };
 }
 const ipDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+const ipPerSess = (c) => !!c && c.billing === 'session';
+const ipPrice = (c, x) => { const v = x && x.price != null ? Number(x.price) : (c && c.session_price != null ? Number(c.session_price) : 0); return isFinite(v) ? v : 0; };
+function ipPayBar(c, st) {
+const due = st.done.filter((x) => !x.paid); const amt = due.reduce((a, x) => a + ipPrice(c, x), 0);
+const paidN = st.done.length - due.length;
+return `<div class="ip-pack"><div class="row between" style="gap:8px;flex-wrap:wrap"><span class="t-14">${due.length ? `<strong class="ip-big">${due.length}</strong> séance${due.length > 1 ? 's' : ''} à régler · <strong>${fmt(amt)} €</strong>` : '<strong>Tout est réglé ✓</strong>'}</span><span class="tag ${due.length ? 'todo' : 'done'}">À la séance · ${fmt(ipPrice(c, null))} €</span></div><span class="t-12 c-muted">${paidN} séance${paidN > 1 ? 's' : ''} payée${paidN > 1 ? 's' : ''} au total</span></div>`;
+}
 function ipPackBar(st) {
 if (!st.pack) return '<span class="t-13 c-muted">Pas de pack en cours</span>';
 const p = st.pack; const pct = Math.min(100, Math.round(st.used / p.sessions_total * 100));
@@ -2602,7 +2609,7 @@ const cl = C.ipSel && I.clients.find((x) => x.id === C.ipSel);
 if (cl) return `<div class="screen">${head}${viewIpClient(cl)}</div>`;
 return `<div class="screen">${head}
 <div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field grow" style="min-width:200px">Nouveau client<input class="input" id="ip-new-name" placeholder="Prénom du client"></label><button class="btn primary small" data-act="ip-new-client" style="height:46px">+ Créer la fiche</button></div></div>
-${I.clients.length ? `<div class="ip-grid">${I.clients.map((c) => { const st = ipState(c.id); return `<button class="card tap ip-client" data-act="ip-open" data-id="${c.id}"><span class="row between"><span class="t-17 t-strong">${esc(c.name)}</span><span class="c-muted" aria-hidden="true">›</span></span>${ipPackBar(st)}<span class="t-12 c-muted">${st.last ? 'Dernière séance : ' + ipDay(st.last.session_date) : 'Aucune séance pour l’instant'}${st.next ? ' · Prochaine : ' + ipDay(st.next.session_date) : ''}</span></button>`; }).join('')}</div>` : '<div class="card"><p class="empty" style="margin:0">Aucun client en présentiel.</p></div>'}
+${I.clients.length ? `<div class="ip-grid">${I.clients.map((c) => { const st = ipState(c.id); return `<button class="card tap ip-client" data-act="ip-open" data-id="${c.id}"><span class="row between"><span class="t-17 t-strong">${esc(c.name)}</span><span class="c-muted" aria-hidden="true">›</span></span>${ipPerSess(c) ? ipPayBar(c, st) : ipPackBar(st)}<span class="t-12 c-muted">${st.last ? 'Dernière séance : ' + ipDay(st.last.session_date) : 'Aucune séance pour l’instant'}${st.next ? ' · Prochaine : ' + ipDay(st.next.session_date) : ''}</span></button>`; }).join('')}</div>` : '<div class="card"><p class="empty" style="margin:0">Aucun client en présentiel.</p></div>'}
 </div>`;
 }
 function viewIpClient(c) {
@@ -2612,17 +2619,18 @@ const cnt = (x) => { const L = Array.isArray(x.lines) ? x.lines.filter((l) => l 
 return `<div class="row between" style="gap:10px;flex-wrap:wrap"><button class="btn dark small" data-act="ip-back">← Tous les clients</button><span class="row" style="gap:8px"><button class="btn primary small" data-act="ip-sess-new" data-status="done">+ Ajouter une séance faite</button><button class="btn dark small" data-act="ip-sess-new" data-status="planned">+ Planifier une séance</button></span></div>
 <div class="card">
 <div class="row between" style="gap:10px;flex-wrap:wrap"><input class="input ed-sname" data-ip-client="${c.id}" data-f="name" value="${esc(c.name)}" aria-label="Nom du client" style="max-width:320px"><span id="ed-status" class="t-13 c-muted" role="status"></span><button class="icon-btn" data-act="ip-del-client" data-id="${c.id}" aria-label="Supprimer la fiche">✕</button></div>
-${ipPackBar(st)}
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field" style="flex:0 0 200px">Paiement<select class="input" data-ip-bill="${c.id}"><option value="pack" ${ipPerSess(c) ? '' : 'selected'}>Pack de séances</option><option value="session" ${ipPerSess(c) ? 'selected' : ''}>À la séance</option></select></label>${ipPerSess(c) ? `<label class="field" style="flex:0 0 170px">Prix par séance (€)<input class="input" data-ip-price="${c.id}" inputmode="decimal" value="${c.session_price != null ? fmt(Number(c.session_price)) : ''}" placeholder="30"></label>${st.done.some((x) => !x.paid) ? `<button class="btn green small" data-act="ip-pay-all" data-id="${c.id}" style="height:46px">Tout marquer payé</button>` : ''}` : ''}</div>
+${ipPerSess(c) ? ipPayBar(c, st) : `${ipPackBar(st)}
 <details class="ip-newpack"><summary class="t-13 c-lilac">${st.pack ? 'Nouveau pack (renouvellement)' : '+ Ajouter un pack de séances'}</summary>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label class="field" style="flex:0 0 140px">Nombre de séances<input class="input" id="ip-pack-n" type="number" min="1" value="${st.pack ? st.pack.sessions_total : 10}"></label><label class="row" style="gap:6px;height:46px"><input type="checkbox" id="ip-pack-paid"> Déjà payé</label><button class="btn primary small" data-act="ip-pack-new" data-id="${c.id}" style="height:46px">Créer le pack</button></div>
 </details>
 ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-paid" data-id="${st.pack.id}" style="align-self:flex-start">Marquer le pack comme payé</button>` : ''}
-${st.pack && !st.done.some((x) => x.pack_id === st.pack.id) ? `<button class="link-btn ${S.coach.packDel === st.pack.id ? 'c-red' : 'c-muted'}" data-act="ip-pack-del" data-id="${st.pack.id}" style="align-self:flex-start">${S.coach.packDel === st.pack.id ? 'Confirmer : supprimer définitivement ce pack' : 'Supprimer ce pack (créé par erreur)'}</button>` : ''}
+${st.pack && !st.done.some((x) => x.pack_id === st.pack.id) ? `<button class="link-btn ${S.coach.packDel === st.pack.id ? 'c-red' : 'c-muted'}" data-act="ip-pack-del" data-id="${st.pack.id}" style="align-self:flex-start">${S.coach.packDel === st.pack.id ? 'Confirmer : supprimer définitivement ce pack' : 'Supprimer ce pack (créé par erreur)'}</button>` : ''}`}
 <label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
 </div>
 ${viewAthlete('ip', c.id, c.name)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
-${list.length ? list.map((x, i) => `<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i ? '' : 'border-top:none'}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance hors pack')} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
+${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
 </div>`;
 }
 function viewIpForm() {
@@ -2630,7 +2638,7 @@ const C = S.coach; const F = C.ipForm; const L = F.lines;
 const autoEx = L.filter((l) => l.name).length; const autoSets = L.reduce((a, l) => a + (l.name ? (Number(l.sets) || 0) : 0), 0);
 return `<div class="form-ask sd-wrap" role="dialog" aria-modal="true" aria-label="Séance en présentiel"><div class="form-card sd-card">
 <div class="row between" style="gap:10px"><span class="col"><span class="kicker">${esc((C.ip.clients.find((x) => x.id === F.client_id) || {}).name || '')} · présentiel</span><h2>${F.id ? 'Modifier la séance' : (F.status === 'planned' ? 'Planifier une séance' : 'Nouvelle séance')}</h2></span><button class="icon-btn" data-act="ip-form-close" aria-label="Fermer">✕</button></div>
-<div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Date<input class="input" type="date" id="ipf-date" value="${esc(F.session_date)}"></label><label class="field" style="flex:1;min-width:160px">Statut<select class="input" id="ipf-status"><option value="done" ${F.status === 'done' ? 'selected' : ''}>Faite (compte dans le pack)</option><option value="planned" ${F.status === 'planned' ? 'selected' : ''}>Prévue</option></select></label></div>
+<div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Date<input class="input" type="date" id="ipf-date" value="${esc(F.session_date)}"></label><label class="field" style="flex:1;min-width:160px">Statut<select class="input" id="ipf-status"><option value="done" ${F.status === 'done' ? 'selected' : ''}>${ipPerSess((C.ip.clients.find((x) => x.id === F.client_id))) ? 'Faite' : 'Faite (compte dans le pack)'}</option><option value="planned" ${F.status === 'planned' ? 'selected' : ''}>Prévue</option></select></label></div>
 <div class="col" style="gap:6px"><span class="t-13 t-strong">Exercices</span>
 ${L.length ? `<div class="ipf-head t-12 c-muted"><span>Exercice</span><span>Séries</span><span>Reps</span><span>Charge</span><span></span></div>` : ''}
 ${L.map((l, i) => `<div class="ipf-row"><input class="input" list="dl-lib" data-ipl="${i}" data-k="name" value="${esc(l.name || '')}" placeholder="Exercice"><input class="input" data-ipl="${i}" data-k="sets" type="number" min="0" value="${esc(l.sets == null ? '' : String(l.sets))}"><input class="input" data-ipl="${i}" data-k="reps" value="${esc(l.reps || '')}" placeholder="10"><input class="input" data-ipl="${i}" data-k="load" value="${esc(l.load || '')}" placeholder="kg"><button class="icon-btn" data-act="ipf-del-line" data-i="${i}" aria-label="Retirer">✕</button></div>`).join('')}
@@ -2674,6 +2682,16 @@ const C = S.coach; const n = parseInt(document.getElementById('ip-pack-n').value
 if (!(n > 0)) { toast('Nombre de séances invalide.', true); return; }
 try { const p = await q(sb.from('ip_packs').insert({ client_id: el.dataset.id, sessions_total: n, paid, paid_on: paid ? isoDay(new Date()) : null }).select('*').single()); C.ip.packs.push(p); toast(`Pack de ${n} séances créé`); render(); } catch (e) { /* toast */ }
 },
+async 'ip-sess-pay'(el) {
+const C = S.coach; const x = C.ip.sessions.find((y) => y.id === el.dataset.id); if (!x) return;
+const v = !x.paid; const patch = { paid: v, paid_on: v ? isoDay(new Date()) : null };
+try { await q(sb.from('ip_sessions').update(patch).eq('id', x.id)); Object.assign(x, patch); toast(v ? 'Séance marquée payée' : 'Séance remise à régler'); render(); } catch (e) { /* toast */ }
+},
+async 'ip-pay-all'(el) {
+const C = S.coach; const cid = el.dataset.id; const due = C.ip.sessions.filter((x) => x.client_id === cid && x.status === 'done' && !x.paid); if (!due.length) return;
+const patch = { paid: true, paid_on: isoDay(new Date()) };
+try { await q(sb.from('ip_sessions').update(patch).in('id', due.map((x) => x.id))); due.forEach((x) => Object.assign(x, patch)); toast(`${due.length} séance${due.length > 1 ? 's' : ''} marquée${due.length > 1 ? 's' : ''} payée${due.length > 1 ? 's' : ''}`); render(); } catch (e) { /* toast */ }
+},
 async 'ip-pack-del'(el) {
 const C = S.coach; const id = el.dataset.id;
 if (C.packDel !== id) { C.packDel = id; render(); return; }
@@ -2694,7 +2712,9 @@ async 'ip-sess-save'() {
 ipReadForm(); const C = S.coach; const F = C.ipForm; if (!F.session_date) { toast('Choisis une date.', true); return; }
 const lines = F.lines.filter((l) => (l.name || '').trim()).map((l) => ({ name: l.name.trim(), sets: l.sets == null ? null : l.sets, reps: (l.reps || '').trim(), load: (l.load || '').trim() }));
 const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null, difficulty: F.difficulty || null };
+const cli = C.ip.clients.find((x) => x.id === F.client_id);
 if (row.status === 'planned') row.pack_id = null;
+else if (ipPerSess(cli)) { row.pack_id = null; if (F.price == null && cli.session_price != null) row.price = Number(cli.session_price); }
 else if (!F.pack_id || F.status !== 'done') {
 const st = ipState(F.client_id); const p = st.packs.find((pk) => st.done.filter((x) => x.pack_id === pk.id && x.id !== F.id).length < pk.sessions_total);
 row.pack_id = p ? p.id : null;
@@ -2703,7 +2723,7 @@ try {
 if (F.id) { await q(sb.from('ip_sessions').update(row).eq('id', F.id)); Object.assign(C.ip.sessions.find((x) => x.id === F.id), row); }
 else { const x = await q(sb.from('ip_sessions').insert(row).select('*').single()); C.ip.sessions.push(x); }
 C.ipForm = null; const st = ipState(row.client_id);
-toast(row.status === 'planned' ? 'Séance planifiée' : (row.pack_id ? `Séance enregistrée · reste ${st.left} séance${st.left > 1 ? 's' : ''} dans le pack` : 'Séance enregistrée (hors pack)'));
+toast(row.status === 'planned' ? 'Séance planifiée' : ipPerSess(cli) ? `Séance enregistrée${F.id && F.paid ? '' : ` · ${fmt(ipPrice(cli, row))} € à régler`}` : (row.pack_id ? `Séance enregistrée · reste ${st.left} séance${st.left > 1 ? 's' : ''} dans le pack` : 'Séance enregistrée (hors pack)'));
 render();
 } catch (e) { /* toast */ }
 },
@@ -2722,6 +2742,14 @@ document.addEventListener('input', (ev) => {
 if (!ev.target.matches || !ev.target.matches('[data-ipl]')) return;
 let ex = 0, se = 0; document.querySelectorAll('[data-ipl][data-k=name]').forEach((e) => { if (e.value.trim()) { ex++; const s2 = document.querySelector(`[data-ipl="${e.dataset.ipl}"][data-k=sets]`); se += parseInt(s2 && s2.value, 10) || 0; } });
 const a = document.getElementById('ipf-ex'), b = document.getElementById('ipf-sets'); if (a) a.placeholder = ex || ''; if (b) b.placeholder = se || '';
+});
+document.addEventListener('change', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-ip-bill],[data-ip-price]')) return;
+const C = S.coach; const id = t.dataset.ipBill || t.dataset.ipPrice; const c = C.ip && C.ip.clients.find((x) => x.id === id); if (!c) return;
+let patch;
+if (t.dataset.ipBill) { patch = { billing: t.value === 'session' ? 'session' : 'pack' }; if (patch.billing === 'session' && c.session_price == null) patch.session_price = 30; }
+else { const v = num(t.value); if (t.value.trim() && (v == null || v < 0)) { toast('Prix invalide.', true); return; } patch = { session_price: v }; }
+q(sb.from('ip_clients').update(patch).eq('id', c.id)).then(() => { Object.assign(c, patch); toast('Enregistré'); render(); }).catch(() => edSaved(false));
 });
 document.addEventListener('change', (ev) => {
 const t = ev.target; if (!t.matches || !t.matches('[data-ip-client]')) return;
