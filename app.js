@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '20 décembre · 22 h 15';
+const APP_VERSION = '20 décembre · 22 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -155,6 +155,7 @@ const progs = await q(sb.from('programs').select('id,week_label,week_order,block
 const todayIso = isoDay(new Date());
 const avail = progs.filter((p) => !p.starts_on || p.starts_on <= todayIso); const upcoming = progs.filter((p) => p.starts_on && p.starts_on > todayIso);
 S.cur = avail[0] || null; S.prev = avail[1] || null; S.next = upcoming.length ? upcoming[upcoming.length - 1] : null;
+if (S.cur && S.cur.is_rest) { const cid = S.cur.id; sb.from('student_week_notes').select('body').eq('program_id', cid).maybeSingle().then(({ data }) => { if (!S.restNote || S.restNote.pid !== cid) { S.restNote = { pid: cid, body: (data && data.body) || '' }; if (!document.activeElement || !document.activeElement.matches('[data-restnote]')) render(); } }).catch(() => null); }
 const progIds = [S.cur, S.prev, S.next].filter(Boolean).map((p) => p.id);
 const [pss, recs, best, msgs, orm] = await Promise.all([
 progIds.length ? q(sb.from('planned_sessions').select('id,name,position,warmup,program_id').in('program_id', progIds).order('position')) : [],
@@ -828,8 +829,19 @@ ${st(3, 'Choisis ton raccourci', 'Sélectionne <b>« Pas coaching »</b>. C’es
 const dateLong = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 const REST_TXT = 'Pas d’entraînement prévu : ton corps récupère et progresse aussi pendant le repos. Dors bien, mange bien, bouge un peu (marche, mobilité). Continue ta pesée le matin et ton check-in du dimanche.';
 function restCard(p, next) {
-return `<div class="card rest-card" style="background:linear-gradient(135deg,rgba(111,211,160,.16),rgba(111,211,160,.04));border:1px solid rgba(111,211,160,.35)"><span class="kicker" style="color:#6FD3A0">${next ? 'Semaine suivante · ' : ''}${esc(p.week_label)}${next && p.starts_on ? ' · à partir de ' + dateLong(p.starts_on) : ''}</span><h2 style="margin:2px 0 0">🌴 Semaine de pause</h2><span class="t-14" style="line-height:1.5">${REST_TXT}</span></div>`;
+const journal = next ? '' : `<label class="field" style="margin-top:6px"><span class="t-14 t-strong">📝 Ce que tu as fait cette semaine</span><span class="t-12 c-muted">Facultatif : marche, sport, mobilité, ressenti… Lucas le voit.</span><textarea class="textarea" rows="4" data-restnote="${p.id}" placeholder="Ex. : lundi 45 min de marche, mercredi foot avec des potes, bien dormi, plus de courbatures…">${esc(S.restNote && S.restNote.pid === p.id ? S.restNote.body : '')}</textarea><span class="t-12 c-muted" id="rest-note-st" role="status"></span></label>`;
+return `<div class="card rest-card" style="background:linear-gradient(135deg,rgba(111,211,160,.16),rgba(111,211,160,.04));border:1px solid rgba(111,211,160,.35)"><span class="kicker" style="color:#6FD3A0">${next ? 'Semaine suivante · ' : ''}${esc(p.week_label)}${next && p.starts_on ? ' · à partir de ' + dateLong(p.starts_on) : ''}</span><h2 style="margin:2px 0 0">🌴 Semaine de pause</h2><span class="t-14" style="line-height:1.5">${REST_TXT}</span>${journal}</div>`;
 }
+let restNoteT = null;
+document.addEventListener('input', (ev) => {
+const t = ev.target; if (!t.matches || !t.matches('[data-restnote]')) return;
+const pid = t.dataset.restnote; const v = t.value; S.restNote = { pid, body: v };
+const st = document.getElementById('rest-note-st'); if (st) st.textContent = '…';
+clearTimeout(restNoteT); restNoteT = setTimeout(() => {
+q(sb.from('student_week_notes').upsert({ program_id: pid, student_id: S.me.id, body: v.trim() ? v : null, updated_at: new Date().toISOString() }, { onConflict: 'program_id' }), true)
+.then(() => { const e = document.getElementById('rest-note-st'); if (e) e.textContent = 'Enregistré ✓'; }).catch(() => { const e = document.getElementById('rest-note-st'); if (e) e.textContent = 'Pas enregistré (connexion ?)'; });
+}, 800);
+});
 function nextWeekCard(compact) {
 const n = S.next; if (!n) return '';
 const when = dateLong(n.starts_on);
@@ -844,7 +856,7 @@ ${(S.nextSessions || []).map((x) => { const open = S.nextOpen === x.id; return `
 function todayCard(nx, allDone) {
 const it = []; const dow = (new Date().getDay() + 6) % 7; const today = isoDay(new Date());
 const doneToday = S.sessions.filter((x) => { const d = S.done[x.id]; return d && d.performed_at && isoDay(new Date(d.performed_at)) === today && (d.duration_s != null || sessStats(x).status === 'Fait'); });
-if (S.cur && S.cur.is_rest && !S.sessions.length) it.push({ done: true, t: '🌴 Semaine de pause : repos et récupération' });
+if (S.cur && S.cur.is_rest && !S.sessions.length) it.push({ done: !!(S.restNote && S.restNote.body && S.restNote.body.trim()), t: '🌴 Semaine de pause', sub: S.restNote && S.restNote.body && S.restNote.body.trim() ? 'Ta semaine est notée, merci 👍' : 'Note ce que tu as fait (marche, sport, ressenti)', go: 'semaine' });
 else if (!S.run && doneToday.length) it.push({ done: true, t: `Séance du jour : ${doneToday.map((x) => esc(x.name)).join(' + ')}` });
 else if (!S.run) {
 if (nx) it.push({ done: false, t: `Séance : ${esc(nx.name)}`, sub: `${nx.ex.length} exercices · ${nx.setsTotal} séries${sessStats(nx).status === 'En cours' ? ' · à terminer' : ''}`, btn: `<button class="btn primary small" data-act="open-session" data-id="${nx.id}">${sessStats(nx).status === 'En cours' ? 'Reprendre' : 'Lancer'}</button>` });
@@ -1719,8 +1731,9 @@ const ids = ss.map((s) => s.id);
 const lines = ids.length ? await q(sb.from('planned_lines').select('*').in('session_id', ids).order('position')) : [];
 const done = ids.length ? await q(sb.from('done_sessions').select('planned_session_id').in('planned_session_id', ids), true).catch(() => []) : [];
 const nt = ed.tpl ? null : await q(sb.from('coach_week_notes').select('body').eq('program_id', pid).maybeSingle(), true).catch(() => null);
+const sn = ed.tpl ? null : await q(sb.from('student_week_notes').select('body,updated_at').eq('program_id', pid).maybeSingle(), true).catch(() => null);
 if (ed.pid !== pid) return;
-ed.note = nt ? (nt.body || '') : '';
+ed.note = nt ? (nt.body || '') : ''; ed.stuNote = sn || null;
 ed.sessions = ss.sort((a, b) => a.position - b.position).map((s) => ({ ...s, done: done.some((d) => d.planned_session_id === s.id), lines: lines.filter((l) => l.session_id === s.id).sort((a, b) => a.position - b.position) }));
 if (ed.tpl) { ed.prev = null; return; }
 await loadPrevPerf().catch((e) => { console.error(e); ed.prev = null; });
@@ -1764,6 +1777,7 @@ ${p.archived ? `<div class="row sched-row hid-banner"><span class="t-13 grow">�
 ${!pub ? `<div class="row sched-row">${ws.key === 'sched' ? `<span class="t-13">🗓️ Publication automatique le <strong>${dtFr(p.publish_at)}</strong></span><button class="link-btn" data-act="ed-unschedule">Annuler la programmation</button>` : `<label class="field" style="flex:0 0 auto">Programmer la publication<input class="input" type="datetime-local" id="ed-sched" style="height:42px"></label><button class="btn dark small" data-act="ed-schedule">Programmer</button>`}</div>` : ''}
 ${ed.prev ? `<div class="row sched-row"><span class="t-13 c-muted grow">Sous chaque ligne : ce que ${esc(stu.nickname)} a fait en ${esc(ed.prev.label)}, et la charge proposée (pas : ${fmt(step)} kg, modifiable dans Compte).</span>${sugN ? `<button class="btn primary small" data-act="ed-apply-all">Appliquer les ${sugN} charge${sugN > 1 ? 's' : ''} proposée${sugN > 1 ? 's' : ''}</button>` : ''}</div>` : ''}
 <label class="field">Le mot de la semaine<textarea class="textarea" rows="2" data-ed="prog" data-id="${p.id}" data-f="coach_message" placeholder="Message affiché sur l’accueil de ${esc(stu.nickname)}">${esc(p.coach_message || '')}</textarea></label>
+${p.is_rest || (ed.stuNote && ed.stuNote.body) ? `<div class="card" style="gap:6px;background:rgba(111,211,160,.08);border:1px solid rgba(111,211,160,.3)"><span class="t-14 t-strong">📝 Ce que ${esc(stu.nickname)} a fait cette semaine</span>${ed.stuNote && ed.stuNote.body ? `<span class="t-14" style="white-space:pre-wrap;line-height:1.5">${esc(ed.stuNote.body)}</span><span class="t-12 c-muted">Mis à jour ${dtFr(ed.stuNote.updated_at)}</span>` : `<span class="t-13 c-muted">${esc(stu.nickname)} n’a encore rien écrit.</span>`}</div>` : ''}
 <label class="field wnote"><span>🔒 Mes notes privées sur ${esc(stu.nickname)} · ${esc(p.week_label)} <span class="t-12 c-muted">(visibles uniquement par toi)</span></span><textarea class="textarea" rows="3" data-wnote="${p.id}" placeholder="Ressenti, fatigue, blessures, idées pour la suite, points à surveiller…">${esc(C.ed.note || '')}</textarea></label>
 </div>
 ${ed.sessions.map((s, si) => viewEdSession(s, si, ed.sessions.length, scale, step)).join('')}
