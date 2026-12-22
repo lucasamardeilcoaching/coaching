@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '23 décembre · 0 h 05';
+const APP_VERSION = '23 décembre · 0 h 20';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -634,13 +634,19 @@ function viewRestBar() {
 if (!S.rest || S.screen !== 'seance') return '';
 return `<div class="rest-bar" id="rest-bar" role="timer" aria-live="off"><span class="t" id="rest-t">--:--</span><span class="l" id="rest-l">Repos</span><button data-act="rest-add">+30 s</button><button data-act="rest-skip">Passer</button></div>`;
 }
+let recapPrevBusy = false;
+async function genRecapPreviews() {
+const b = S.bilan; if (!b || recapPrevBusy || (S.recapPrev && S.recapPrev.at === b.at)) return; recapPrevBusy = true;
+try { const [c1, c2] = await Promise.all([drawRecapCard(), drawRecapBand()]); if (S.recapPrev) { URL.revokeObjectURL(S.recapPrev.card); URL.revokeObjectURL(S.recapPrev.band); } S.recapPrev = { at: b.at, card: URL.createObjectURL(c1), band: URL.createObjectURL(c2) }; if (S.bilan === b && S.screen === 'seance') render(); } catch (e) { /* aperçu HTML conservé */ }
+recapPrevBusy = false;
+}
 function viewBilan() {
-const b = S.bilan;
+const b = S.bilan; if (!S.recapPrev || S.recapPrev.at !== b.at) setTimeout(genRecapPreviews, 0);
 const ex = b.exTon || [];
 const max = Math.max(1, ...ex.map((x) => x.ton));
 return `<div class="screen">
-${S.recapFmt === 'band' ? `<img class="recap-band" id="recap-band" alt="Récap de la séance ${esc(b.name)} au format bandeau" src="${S.recapBandUrl || ''}">` : ''}
-<div class="recap mini" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}" ${S.recapFmt === 'band' ? 'hidden' : ''}>
+${S.recapPrev && S.recapPrev.at === b.at ? `<img class="${S.recapFmt === 'band' ? 'recap-band' : 'recap-card-img'}" id="recap-img" alt="Récap de la séance ${esc(b.name)}" src="${S.recapFmt === 'band' ? S.recapPrev.band : S.recapPrev.card}">` : ''}
+<div class="recap mini" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}" ${S.recapPrev && S.recapPrev.at === b.at ? 'hidden' : ''}>
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
@@ -671,14 +677,42 @@ return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.d
 .filter((x) => x.ton > 0).sort((a, b) => b.ton - a.ton).slice(0, 5);
 }
 let recapBgImg = null, recapBgFor = null;
-const recapBgSrc = () => (S.recapBg && S.recapBg.recap_bg_url) || 'recap-bg-hd.jpg';
+const recapBgSrc = () => (S.recapBg && S.recapBg.recap_bg_url) || 'recap-bg.jpg';
+const recapBgDefault = () => !(S.recapBg && S.recapBg.recap_bg_url);
+function drawStayHard(x, dx, dy, w) {
+const s = w / 281; const txt = 'STAY HARD'; const cx = dx + 141 * s, base = dy + 146 * s, target = 246 * s, sag = 9 * s, cap = 29 * s;
+x.save(); x.textBaseline = 'alphabetic';
+const fam = 'Didot, "Bodoni 72", "Bodoni MT", "Playfair Display", "Times New Roman", Georgia, serif';
+let fs = cap * 1.4; x.font = `700 ${fs}px ${fam}`;
+const m = x.measureText('H'); const asc = m.actualBoundingBoxAscent || fs * 0.7; fs = fs * cap / asc; x.font = `700 ${fs}px ${fam}`;
+const ws = [...txt].map((ch) => x.measureText(ch).width); const tot = ws.reduce((a, v) => a + v, 0); const sx = target / tot;
+const R = target * target / (8 * sag) + sag / 2;
+const gr = x.createLinearGradient(cx - target / 2, 0, cx + target / 2, 0);
+gr.addColorStop(0, '#9684EC'); gr.addColorStop(0.22, '#D8D0FF'); gr.addColorStop(0.5, '#F7F5FF'); gr.addColorStop(0.78, '#D8D0FF'); gr.addColorStop(1, '#9684EC');
+let px = cx - target / 2;
+[...txt].forEach((ch, i) => {
+const w2 = ws[i] * sx; const mid = px + w2 / 2; const ddx = mid - cx; const ang = Math.asin(Math.max(-1, Math.min(1, ddx / R))); const by = base + (R - Math.sqrt(R * R - ddx * ddx));
+if (ch !== ' ') { x.save(); x.translate(mid, by); x.rotate(ang); x.scale(sx, 1); x.shadowColor = 'rgba(150,132,236,.3)'; x.shadowBlur = 14 * s;
+const gl = x.createLinearGradient((cx - target / 2 - mid) / sx, 0, (cx + target / 2 - mid) / sx, 0); [[0, '#9684EC'], [0.22, '#D8D0FF'], [0.5, '#F7F5FF'], [0.78, '#D8D0FF'], [1, '#9684EC']].forEach(([o, c2]) => gl.addColorStop(o, c2));
+x.fillStyle = gl; x.fillText(ch, -ws[i] / 2, 0); x.restore(); }
+px += w2;
+});
+x.restore();
+}
+function drawBgImg(x, img, dx, dy, w, h) {
+x.imageSmoothingQuality = 'high'; x.drawImage(img, dx, dy, w, h);
+if (!recapBgDefault()) return;
+const s = w / 281; x.save(); x.fillStyle = 'rgb(11,8,25)';
+for (let i = 6; i >= 0; i--) { x.globalAlpha = i ? 0.22 : 1; const p = i * 3 * s; x.beginPath(); x.roundRect(dx + 8 * s - p, dy + 104 * s - p, 268 * s + 2 * p, 68 * s + 2 * p, 10 * s + p); x.fill(); }
+x.restore(); drawStayHard(x, dx, dy, w);
+}
 function loadRecapBg() {
 const src = recapBgSrc();
 if (recapBgImg && recapBgFor === src) return Promise.resolve(recapBgImg);
 return new Promise((res) => {
 const i = new Image(); if (/^https?:/.test(src)) i.crossOrigin = 'anonymous';
 i.onload = () => { recapBgImg = i; recapBgFor = src; res(i); };
-i.onerror = () => { if (src !== 'recap-bg-hd.jpg') { const j = new Image(); j.onload = () => { recapBgImg = j; recapBgFor = src; res(j); }; j.onerror = () => res(null); j.src = 'recap-bg-hd.jpg'; } else res(null); };
+i.onerror = () => { if (src !== 'recap-bg.jpg') { const j = new Image(); j.onload = () => { recapBgImg = j; recapBgFor = src; res(j); }; j.onerror = () => res(null); j.src = 'recap-bg.jpg'; } else res(null); };
 i.src = src;
 });
 }
@@ -687,7 +721,7 @@ function viewRecapBgCard() {
 const custom = S.recapBg && S.recapBg.recap_bg_url;
 return `<div class="card"><h2>📸 Photo du récap de séance</h2>
 <span class="t-13 c-muted">C’est l’image en fond du récap que tes élèves voient en fin de séance et partagent (et de leur récap du mois). Change-la quand tu veux : elle est mise à jour pour tous tes élèves.</span>
-<div class="bg-prev"><img src="${esc(recapBgSrc())}" alt="Photo actuelle du récap"><span class="bg-tag">${custom ? 'Ta photo' : 'Photo d’origine'}</span></div>
+<div class="bg-prev"><img src="${esc(custom ? recapBgSrc() : 'recap-bg-hd.jpg')}" alt="Photo actuelle du récap"><span class="bg-tag">${custom ? 'Ta photo' : 'Photo d’origine'}</span></div>
 <span class="t-12 c-muted">Conseil : une photo verticale, le sujet dans le haut de l’image (le bas est recouvert par les chiffres de la séance).</span>
 <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn primary small" style="cursor:pointer">Changer la photo<input type="file" accept="image/*" data-bg-file hidden></label>${custom ? '<button class="btn dark small" data-act="bg-reset">Remettre la photo d’origine</button>' : ''}</div>
 </div>`;
@@ -727,7 +761,7 @@ try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
 x.save(); x.beginPath(); x.roundRect(0, 0, W, H, RAD); x.clip();
 x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
-if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; const oy = Math.min(0, Math.max(H - h, 150 - h * 0.26)); x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, oy, w, h); }
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; const oy = Math.min(0, Math.max(H - h, 150 - h * 0.26)); drawBgImg(x, img, (W - w) / 2, oy, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
 g.addColorStop(0, 'rgba(11,9,24,.3)'); g.addColorStop(0.32, 'rgba(11,9,24,.05)'); g.addColorStop(0.55, 'rgba(11,9,24,.7)'); g.addColorStop(0.75, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,.98)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -756,7 +790,7 @@ try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
 x.save(); x.beginPath(); x.roundRect(0, 0, W, H, RAD); x.clip();
 x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
-if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.06, w, h); }
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; drawBgImg(x, img, (W - w) / 2, (H - h) / 2 - H * 0.06, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
 g.addColorStop(0, 'rgba(11,9,24,.5)'); g.addColorStop(0.16, 'rgba(11,9,24,0)'); g.addColorStop(0.5, 'rgba(11,9,24,0)'); g.addColorStop(0.74, 'rgba(11,9,24,.8)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -1211,7 +1245,7 @@ const c = document.createElement('canvas'); c.width = W; c.height = H; const x =
 try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
 x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
-if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; drawBgImg(x, img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
 g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.32, 'rgba(18,14,36,0)'); g.addColorStop(0.47, 'rgba(18,14,36,.6)'); g.addColorStop(0.6, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,1)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -3401,7 +3435,7 @@ async end() { const sess = sessById(S.run.psId); if (sess) await saveTyped(sess)
 'rest-skip'() { S.rest = null; render(); },
 'recap-share'(el) { shareRecap(el); },
 'recap-copy'(el) { copyRecap(el); },
-async 'recap-fmt'(el) { S.recapFmt = el.dataset.f === 'band' ? 'band' : 'card'; if (S.recapFmt === 'band' && S.bilan && S.recapBandFor !== S.bilan.at) { const bl = await drawRecapBand(); if (S.recapBandUrl) URL.revokeObjectURL(S.recapBandUrl); S.recapBandUrl = URL.createObjectURL(bl); S.recapBandFor = S.bilan.at; } render(); },
+'recap-fmt'(el) { S.recapFmt = el.dataset.f === 'band' ? 'band' : 'card'; render(); },
 async 'ph-week'(el) {
 const w = el.dataset.w;
 if (S.role === 'coach') S.coach.photoWeek = w; else S.photoWeek = w;

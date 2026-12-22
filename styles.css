@@ -511,3 +511,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .recap-band{width:100%;max-width:520px;align-self:center;display:block;border-radius:20px;box-shadow:0 16px 40px rgba(0,0,0,.45);min-height:60px}
 .recap-fmt{align-self:center}
 .recap-fmt button{min-width:120px}
+.recap-card-img{width:100%;max-width:420px;align-self:center;display:block;border-radius:28px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
