@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 15';
+const APP_VERSION = '22 décembre · 23 h 20';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -645,9 +645,7 @@ return `<div class="screen">
 <div class="recap-in">
 <div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
 <div class="recap-grow"></div>
-${b.prs && b.prs.length ? `<span class="recap-pr">🏆 ${b.prs.length > 1 ? b.prs.length + ' records' : 'Nouveau record'}</span>` : ''}
 <h1 class="recap-title">${esc(b.name)}</h1>
-<div class="recap-line"></div>
 <div class="recap-min">
 <div><strong>${recapDur(b.duration)}</strong><span>Durée</span></div>
 <div><strong>${b.done}</strong><span>Séries</span></div>
@@ -736,11 +734,9 @@ const sx = M + i * colW;
 x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif'; x.fillText(st[0], sx, baseY);
 x.fillStyle = 'rgba(244,242,251,.6)'; x.font = '600 24px Inter, sans-serif'; sp('5px'); x.fillText(st[1], sx, baseY + 48); sp('0px');
 });
-x.fillStyle = 'rgba(244,242,251,.35)'; x.fillRect(M, baseY - 120, W - 2 * M, 2);
-let y = baseY - 170;
+let y = baseY - 130;
 x.fillStyle = '#F4F2FB'; x.font = '700 92px "Space Grotesk", Inter, sans-serif';
 const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 100; }
-if (b.prs && b.prs.length) { x.fillStyle = '#FFD666'; x.font = '700 30px Inter, sans-serif'; sp('2px'); x.fillText('🏆 ' + (b.prs.length > 1 ? b.prs.length + ' RECORDS' : 'NOUVEAU RECORD'), M, y - 6); sp('0px'); }
 return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function wrapText(x, txt, max) {
