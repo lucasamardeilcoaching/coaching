@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 30';
+const APP_VERSION = '22 décembre · 23 h 40';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -643,7 +643,7 @@ return `<div class="screen">
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
-<div class="recap-brand">${LOGO('lgr')}<span class="recap-la">LA COACHING</span></div>
+<div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LA</span><span class="brand-2">COACHING</span></span></div>
 <div class="recap-grow"></div>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-min">
@@ -727,7 +727,8 @@ R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40,
 x.restore();
 x.textBaseline = 'alphabetic';
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
-x.fillStyle = '#F4F2FB'; x.font = '600 30px Montserrat, Inter, sans-serif'; sp('7px'); x.fillText('LA COACHING', lx + L + 22, ly + L / 2 + 11); sp('0px');
+x.fillStyle = '#F4F2FB'; x.font = '600 30px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LA', lx + L + 22, ly + 30);
+x.fillStyle = '#B8A6FF'; x.font = '500 17px Montserrat, Inter, sans-serif'; sp('11px'); x.fillText('COACHING', lx + L + 22, ly + 58); sp('0px');
 const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 104;
 stats.forEach((st, i) => {
