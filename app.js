@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 55';
+const APP_VERSION = '22 décembre · 23 h 59';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -639,7 +639,8 @@ const b = S.bilan;
 const ex = b.exTon || [];
 const max = Math.max(1, ...ex.map((x) => x.ton));
 return `<div class="screen">
-<div class="recap mini" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
+${S.recapFmt === 'band' ? `<img class="recap-band" id="recap-band" alt="Récap de la séance ${esc(b.name)} au format bandeau" src="${S.recapBandUrl || ''}">` : ''}
+<div class="recap mini" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}" ${S.recapFmt === 'band' ? 'hidden' : ''}>
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
@@ -654,6 +655,7 @@ return `<div class="screen">
 </div>
 </div>
 </div>
+<div class="seg recap-fmt" role="group" aria-label="Format du récap"><button class="${S.recapFmt === 'band' ? '' : 'on'}" data-act="recap-fmt" data-f="card">▯ Carte</button><button class="${S.recapFmt === 'band' ? 'on' : ''}" data-act="recap-fmt" data-f="band">▭ Bandeau</button></div>
 <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="recap-share" style="flex:1">${svg('M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', 20, '#120E24')}Partager / enregistrer</button><button class="btn dark" data-act="recap-copy" style="flex:1">📋 Copier pour une story</button></div>
 <span class="t-12 c-muted" style="text-align:center">Astuce story : touche « Copier », ouvre ta story Instagram puis appuie longtemps → « Coller » : le récap s’ajoute en petit par-dessus ta photo.</span>
 <div class="card" style="padding:8px 16px;gap:0">${b.recap.map((r, i) => `<div class="col" style="padding:9px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-13 c-muted">${esc(r.sets || 'Pas de série notée')}</span>${r.note ? `<span class="t-13 c-soft" style="font-style:italic">${esc(r.note)}</span>` : ''}</div>`).join('')}</div>
@@ -709,7 +711,45 @@ toast('Nouvelle photo du récap enregistrée ✓'); render();
 } catch (e) { console.error(e); toast('Impossible d’envoyer la photo, réessaie.', true); }
 }
 document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-bg-file]') && t.files && t.files[0]) { uploadRecapBg(t.files[0]); t.value = ''; } });
-async function drawRecap() {
+async function drawRecap(fmt) { return (fmt || S.recapFmt) === 'band' ? drawRecapBand() : drawRecapCard(); }
+function drawLAMark(x, lx, ly, L) {
+x.save(); x.translate(lx, ly); x.scale(L / 120, L / 120);
+const lb = x.createLinearGradient(0, 0, 120, 120); lb.addColorStop(0, '#3A1C7A'); lb.addColorStop(1, '#140A2E');
+x.fillStyle = lb; x.beginPath(); x.roundRect(1, 1, 118, 118, 30); x.fill(); x.strokeStyle = 'rgba(184,166,255,.45)'; x.lineWidth = 2; x.stroke();
+const ls = x.createLinearGradient(0, 0, 120, 120); ls.addColorStop(0, '#FFFFFF'); ls.addColorStop(1, '#B8A6FF');
+x.lineWidth = 9; x.lineJoin = 'miter'; x.strokeStyle = ls; x.lineCap = 'square'; x.stroke(new Path2D(LA_L)); x.lineCap = 'butt'; x.stroke(new Path2D(LA_A)); x.stroke(new Path2D(LA_X));
+x.restore();
+}
+async function drawRecapBand() {
+const b = S.bilan; const W = 1080, H = 560, M = 48, RAD = 40;
+const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
+x.save(); x.beginPath(); x.roundRect(0, 0, W, H, RAD); x.clip();
+x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
+const img = await loadRecapBg();
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; const oy = Math.min(0, Math.max(H - h, 150 - h * 0.26)); x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, oy, w, h); }
+const g = x.createLinearGradient(0, 0, 0, H);
+g.addColorStop(0, 'rgba(11,9,24,.3)'); g.addColorStop(0.32, 'rgba(11,9,24,.05)'); g.addColorStop(0.55, 'rgba(11,9,24,.7)'); g.addColorStop(0.75, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,.98)');
+x.fillStyle = g; x.fillRect(0, 0, W, H);
+const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
+x.textBaseline = 'alphabetic';
+const L = 60; drawLAMark(x, M, 38, L);
+x.fillStyle = '#F4F2FB'; x.font = '600 22px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('COACHING', M + L + 18, 38 + L / 2 + 8); sp('0px');
+const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
+const colW = (W - 2 * M) / 4; const baseY = H - 78;
+stats.forEach((st, i) => {
+const sx = M + i * colW; let fs = 54; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
+while (x.measureText(st[0]).width > colW - 16 && fs > 30) { fs -= 2; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`; }
+x.fillStyle = '#F4F2FB'; x.fillText(st[0], sx, baseY);
+x.fillStyle = 'rgba(244,242,251,.6)'; x.font = '600 18px Inter, sans-serif'; sp('4px'); x.fillText(st[1], sx, baseY + 36); sp('0px');
+});
+x.fillStyle = '#F4F2FB'; let fs = 74; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
+while (x.measureText(b.name).width > W - 2 * M && fs > 40) { fs -= 2; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`; }
+x.fillText(b.name, M, baseY - 92);
+x.restore();
+return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+async function drawRecapCard() {
 const b = S.bilan; const W = 900, H = 1200, M = 56, RAD = 46;
 const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
 try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
@@ -3361,6 +3401,7 @@ async end() { const sess = sessById(S.run.psId); if (sess) await saveTyped(sess)
 'rest-skip'() { S.rest = null; render(); },
 'recap-share'(el) { shareRecap(el); },
 'recap-copy'(el) { copyRecap(el); },
+async 'recap-fmt'(el) { S.recapFmt = el.dataset.f === 'band' ? 'band' : 'card'; if (S.recapFmt === 'band' && S.bilan && S.recapBandFor !== S.bilan.at) { const bl = await drawRecapBand(); if (S.recapBandUrl) URL.revokeObjectURL(S.recapBandUrl); S.recapBandUrl = URL.createObjectURL(bl); S.recapBandFor = S.bilan.at; } render(); },
 async 'ph-week'(el) {
 const w = el.dataset.w;
 if (S.role === 'coach') S.coach.photoWeek = w; else S.photoWeek = w;
