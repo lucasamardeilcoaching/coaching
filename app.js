@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 22 h 30';
+const APP_VERSION = '22 décembre · 22 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -2630,7 +2630,8 @@ return { packs, sess, done, pack, used, left: pack ? Math.max(0, pack.sessions_t
 const ipDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const ipPerSess = (c) => !!c && c.billing === 'session';
 const ipEmployer = (c) => !!c && c.billing === 'keepcool';
-const ipEmpBar = (st) => `<div class="ip-pack"><div class="row between" style="gap:8px;flex-wrap:wrap"><span class="t-14"><strong class="ip-big">${st.done.length}</strong> séance${st.done.length > 1 ? 's' : ''} faite${st.done.length > 1 ? 's' : ''}</span><span class="tag done">Réglé via KeepCool</span></div></div>`;
+const KC_LOGO = 'https://www.keepcool-corporate.fr/wp-content/uploads/2022/11/keepcool-logo-blanc-retina.png';
+const ipEmpBar = (st) => `<div class="ip-pack"><div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="t-14"><strong class="ip-big">${st.done.length}</strong> séance${st.done.length > 1 ? 's' : ''} faite${st.done.length > 1 ? 's' : ''}</span><span class="row" style="gap:8px;align-items:center;background:rgba(0,0,0,.35);border-radius:999px;padding:5px 12px"><img src="${KC_LOGO}" alt="KeepCool" style="height:16px;width:auto;display:block" referrerpolicy="no-referrer" onerror="this.outerHTML='<strong style=&quot;color:#fff;font-size:13px&quot;>KeepCool</strong>'"></span></div></div>`;
 const ipPrice = (c, x) => { const v = x && x.price != null ? Number(x.price) : (c && c.session_price != null ? Number(c.session_price) : 0); return isFinite(v) ? v : 0; };
 function ipPayBar(c, st) {
 const due = st.done.filter((x) => !x.paid); const amt = due.reduce((a, x) => a + ipPrice(c, x), 0);
