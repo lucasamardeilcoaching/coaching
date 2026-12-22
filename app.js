@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 20';
+const APP_VERSION = '22 décembre · 23 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -643,17 +643,19 @@ return `<div class="screen">
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
-<div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
+<div class="recap-brand">${LOGO('lgr')}<span class="recap-la">LA COACHING</span></div>
 <div class="recap-grow"></div>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-min">
 <div><strong>${recapDur(b.duration)}</strong><span>Durée</span></div>
 <div><strong>${b.done}</strong><span>Séries</span></div>
 <div><strong>${fmt(b.reps || 0, 0)}</strong><span>Reps</span></div>
+<div><strong>${fmt(Math.round(b.tonnage || 0), 0)}<small> kg</small></strong><span>Tonnage</span></div>
 </div>
 </div>
 </div>
-<button class="btn primary" data-act="recap-share">${svg('M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', 20, '#120E24')}Enregistrer / partager l’image</button>
+<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="recap-share" style="flex:1">${svg('M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', 20, '#120E24')}Partager / enregistrer</button><button class="btn dark" data-act="recap-copy" style="flex:1">📋 Copier pour une story</button></div>
+<span class="t-12 c-muted" style="text-align:center">Astuce story : touche « Copier », ouvre ta story Instagram puis appuie longtemps → « Coller » : le récap s’ajoute en petit par-dessus ta photo.</span>
 <div class="card" style="padding:8px 16px;gap:0">${b.recap.map((r, i) => `<div class="col" style="padding:9px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="t-14 t-strong">${esc(r.name)}</span><span class="t-13 c-muted">${esc(r.sets || 'Pas de série notée')}</span>${r.note ? `<span class="t-13 c-soft" style="font-style:italic">${esc(r.note)}</span>` : ''}</div>`).join('')}</div>
 <label class="field">Un mot sur la séance en général<textarea class="textarea" rows="3" id="final-note" placeholder="Ex. : bonne séance, légère gêne lombaire sur le RDL">${esc(b.note || '')}</textarea></label>
 <button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
@@ -706,16 +708,17 @@ toast('Nouvelle photo du récap enregistrée ✓'); render();
 }
 document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-bg-file]') && t.files && t.files[0]) { uploadRecapBg(t.files[0]); t.value = ''; } });
 async function drawRecap() {
-const b = S.bilan; const W = 1080, H = 1920, M = 72;
+const b = S.bilan; const W = 900, H = 1200, M = 56, RAD = 46;
 const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
 try { await document.fonts.ready; } catch (e) { /* polices par défaut */ }
+x.save(); x.beginPath(); x.roundRect(0, 0, W, H, RAD); x.clip();
 x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
-if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
+if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.06, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
-g.addColorStop(0, 'rgba(11,9,24,.45)'); g.addColorStop(0.18, 'rgba(11,9,24,0)'); g.addColorStop(0.55, 'rgba(11,9,24,0)'); g.addColorStop(0.78, 'rgba(11,9,24,.78)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
+g.addColorStop(0, 'rgba(11,9,24,.5)'); g.addColorStop(0.16, 'rgba(11,9,24,0)'); g.addColorStop(0.5, 'rgba(11,9,24,0)'); g.addColorStop(0.74, 'rgba(11,9,24,.8)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
-const L = 96, lx = M, ly = 84;
+const L = 64, lx = M, ly = M;
 const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
 x.fillStyle = lg; x.beginPath(); x.roundRect(lx, ly, L, L, L * 27 / 120); x.fill();
 x.save(); x.translate(lx + L / 2, ly + L / 2); x.scale(L / 120 * 0.72, L / 120 * 0.72); x.translate(-60, -60);
@@ -724,20 +727,29 @@ R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40,
 x.restore();
 x.textBaseline = 'alphabetic';
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
-x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
-x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; sp('14px'); x.fillText('COACHING', lx + L + 28, ly + 84);
-sp('0px');
-const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS']];
-const colW = (W - 2 * M) / 3; const baseY = H - 150;
+x.fillStyle = '#F4F2FB'; x.font = '600 30px Montserrat, Inter, sans-serif'; sp('7px'); x.fillText('LA COACHING', lx + L + 22, ly + L / 2 + 11); sp('0px');
+const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
+const colW = (W - 2 * M) / 4; const baseY = H - 104;
 stats.forEach((st, i) => {
-const sx = M + i * colW;
-x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif'; x.fillText(st[0], sx, baseY);
-x.fillStyle = 'rgba(244,242,251,.6)'; x.font = '600 24px Inter, sans-serif'; sp('5px'); x.fillText(st[1], sx, baseY + 48); sp('0px');
+const sx = M + i * colW; let fs = 54; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
+while (x.measureText(st[0]).width > colW - 14 && fs > 30) { fs -= 2; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`; }
+x.fillStyle = '#F4F2FB'; x.fillText(st[0], sx, baseY);
+x.fillStyle = 'rgba(244,242,251,.6)'; x.font = '600 19px Inter, sans-serif'; sp('4px'); x.fillText(st[1], sx, baseY + 40); sp('0px');
 });
-let y = baseY - 130;
-x.fillStyle = '#F4F2FB'; x.font = '700 92px "Space Grotesk", Inter, sans-serif';
-const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 100; }
+let y = baseY - 96;
+x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif';
+const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 84; }
+x.restore();
 return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+async function copyRecap(el) {
+if (!S.bilan) return; el.disabled = true;
+try {
+if (!navigator.clipboard || !window.ClipboardItem) throw new Error('clipboard');
+await navigator.clipboard.write([new ClipboardItem({ 'image/png': drawRecap() })]);
+toast('Récap copié : colle-le dans ta story 📋');
+} catch (e) { toast('Copie impossible ici : utilise « Partager / enregistrer ».', true); }
+el.disabled = false;
 }
 function wrapText(x, txt, max) {
 const words = String(txt || '').split(/\s+/); const lines = []; let cur = '';
@@ -3345,6 +3357,7 @@ async end() { const sess = sessById(S.run.psId); if (sess) await saveTyped(sess)
 'rest-add'() { if (S.rest) { S.rest.end = Math.max(S.rest.end, Date.now()) + 30000; S.rest.rang = false; updateTicker(); } },
 'rest-skip'() { S.rest = null; render(); },
 'recap-share'(el) { shareRecap(el); },
+'recap-copy'(el) { copyRecap(el); },
 async 'ph-week'(el) {
 const w = el.dataset.w;
 if (S.role === 'coach') S.coach.photoWeek = w; else S.photoWeek = w;

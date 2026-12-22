@@ -498,3 +498,12 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .recap-min div{display:flex;flex-direction:column;gap:2px}
 .recap-min strong{font-family:'Space Grotesk',sans-serif;font-size:24px;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums}
 .recap-min span{font-size:9.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:rgba(244,242,251,.6)}
+
+/* récap : format carte pour story */
+.recap.mini{aspect-ratio:3/4;max-width:420px;align-self:center;border-radius:28px}
+.recap.mini .recap-bg{top:-6%}
+.recap.mini .recap-shade{background:linear-gradient(180deg,rgba(11,9,24,.5) 0%,rgba(11,9,24,0) 16%,rgba(11,9,24,0) 50%,rgba(11,9,24,.8) 74%,rgba(11,9,24,.97) 100%)}
+.recap-la{font-family:Montserrat,Inter,sans-serif;font-weight:600;font-size:13px;letter-spacing:.24em;color:#F4F2FB}
+.recap.mini .recap-min{grid-template-columns:repeat(4,minmax(0,1fr))}
+.recap.mini .recap-min strong{font-size:clamp(15px,5vw,22px)}
+.recap-min small{font-size:.6em;font-weight:700}
