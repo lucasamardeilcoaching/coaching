@@ -475,3 +475,7 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 
 /* présentiel : formulaire de séance lisible sur téléphone */
 @media (max-width:640px){.ipf-head{display:none}.ipf-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) 36px;padding:8px 0;border-top:1px solid var(--line)}.ipf-row [data-k=name]{grid-column:1/-1;font-weight:600}}
+
+/* barre du bas coach (7 onglets) lisible sur téléphone */
+.nav[style*="--cols:7"] .lbl{font-size:9.5px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 1px}
+.nav[style*="--cols:7"] button .pill{width:34px}
