@@ -479,3 +479,13 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 /* barre du bas coach (7 onglets) lisible sur téléphone */
 .nav[style*="--cols:7"] .lbl{font-size:9.5px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 1px}
 .nav[style*="--cols:7"] button .pill{width:34px}
+
+/* présentiel : fiche de séance en tableau */
+.ip-tbl-wrap{border:1px solid rgba(184,166,255,.2);border-radius:14px;overflow:hidden}
+.ip-tbl{width:100%;border-collapse:collapse;font-size:14px}
+.ip-tbl th{background:#B8A6FF;color:#120E24;text-align:left;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:9px 10px}
+.ip-tbl td{padding:10px;border-top:1px solid rgba(184,166,255,.12);vertical-align:top}
+.ip-tbl tbody tr:nth-child(even) td{background:rgba(184,166,255,.05)}
+.ip-tbl td.ip-ex{font-weight:700;color:#F4F2FB}
+.ip-tbl td:nth-child(2){text-align:center;width:52px}
+@media (max-width:640px){.ip-tbl{font-size:13px}.ip-tbl th,.ip-tbl td{padding:8px 6px}.ip-tbl td:nth-child(2){width:40px}}
