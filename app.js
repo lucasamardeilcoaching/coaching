@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '23 décembre · 0 h 20';
+const APP_VERSION = '23 décembre · 0 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -670,7 +670,7 @@ ${S.recapPrev && S.recapPrev.at === b.at ? `<img class="${S.recapFmt === 'band' 
 </div>`;
 }
 const LA_L = 'M30 26V94H64', LA_A = 'M54 94L78 26L102 94', LA_X = 'M64 72H92';
-const LA_MARK = `<svg class="la-mark" viewBox="0 0 120 120" aria-label="LA Coaching"><defs><linearGradient id="la-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A1C7A"/><stop offset="1" stop-color="#140A2E"/></linearGradient><linearGradient id="la-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#B8A6FF"/></linearGradient></defs><rect x="1" y="1" width="118" height="118" rx="30" fill="url(#la-b)" stroke="rgba(184,166,255,.45)" stroke-width="2"/><path d="${LA_L}" fill="none" stroke="url(#la-s)" stroke-width="9" stroke-linecap="square"/><path d="${LA_A}" fill="none" stroke="url(#la-s)" stroke-width="9"/><path d="${LA_X}" fill="none" stroke="url(#la-s)" stroke-width="9"/></svg>`;
+const LA_MARK = `<svg class="la-mark" viewBox="24 20 84 80" aria-label="LA Coaching"><defs><linearGradient id="la-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A1C7A"/><stop offset="1" stop-color="#140A2E"/></linearGradient><linearGradient id="la-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#B8A6FF"/></linearGradient></defs><path d="${LA_L}" fill="none" stroke="url(#la-s)" stroke-width="9" stroke-linecap="square"/><path d="${LA_A}" fill="none" stroke="url(#la-s)" stroke-width="9"/><path d="${LA_X}" fill="none" stroke="url(#la-s)" stroke-width="9"/></svg>`;
 const recapDur = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 function exTonnage(sess) {
 return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.doneRow ? (num(s.doneRow.load_kg) || 0) * (s.doneRow.reps || 0) : 0), 0) }))
@@ -748,8 +748,6 @@ document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches
 async function drawRecap(fmt) { return (fmt || S.recapFmt) === 'band' ? drawRecapBand() : drawRecapCard(); }
 function drawLAMark(x, lx, ly, L) {
 x.save(); x.translate(lx, ly); x.scale(L / 120, L / 120);
-const lb = x.createLinearGradient(0, 0, 120, 120); lb.addColorStop(0, '#3A1C7A'); lb.addColorStop(1, '#140A2E');
-x.fillStyle = lb; x.beginPath(); x.roundRect(1, 1, 118, 118, 30); x.fill(); x.strokeStyle = 'rgba(184,166,255,.45)'; x.lineWidth = 2; x.stroke();
 const ls = x.createLinearGradient(0, 0, 120, 120); ls.addColorStop(0, '#FFFFFF'); ls.addColorStop(1, '#B8A6FF');
 x.lineWidth = 9; x.lineJoin = 'miter'; x.strokeStyle = ls; x.lineCap = 'square'; x.stroke(new Path2D(LA_L)); x.lineCap = 'butt'; x.stroke(new Path2D(LA_A)); x.stroke(new Path2D(LA_X));
 x.restore();
@@ -767,8 +765,8 @@ g.addColorStop(0, 'rgba(11,9,24,.3)'); g.addColorStop(0.32, 'rgba(11,9,24,.05)')
 x.fillStyle = g; x.fillRect(0, 0, W, H);
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
 x.textBaseline = 'alphabetic';
-const L = 60; drawLAMark(x, M, 38, L);
-x.fillStyle = '#F4F2FB'; x.font = '600 22px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('COACHING', M + L + 18, 38 + L / 2 + 8); sp('0px');
+const L = 68; drawLAMark(x, M - L * 0.25, 30, L);
+x.fillStyle = '#F4F2FB'; x.font = '600 19px Montserrat, Inter, sans-serif'; sp('7px'); x.fillText('COACHING', M - L * 0.25 + L * 0.9 + 14, 30 + L * 0.783); sp('0px');
 const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 78;
 stats.forEach((st, i) => {
@@ -794,17 +792,11 @@ if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.widt
 const g = x.createLinearGradient(0, 0, 0, H);
 g.addColorStop(0, 'rgba(11,9,24,.5)'); g.addColorStop(0.16, 'rgba(11,9,24,0)'); g.addColorStop(0.5, 'rgba(11,9,24,0)'); g.addColorStop(0.74, 'rgba(11,9,24,.8)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
-const L = 72, lx = M, ly = M;
-x.save(); x.translate(lx, ly); x.scale(L / 120, L / 120);
-const lb = x.createLinearGradient(0, 0, 120, 120); lb.addColorStop(0, '#3A1C7A'); lb.addColorStop(1, '#140A2E');
-x.fillStyle = lb; x.beginPath(); x.roundRect(1, 1, 118, 118, 30); x.fill(); x.strokeStyle = 'rgba(184,166,255,.45)'; x.lineWidth = 2; x.stroke();
-const ls = x.createLinearGradient(0, 0, 120, 120); ls.addColorStop(0, '#FFFFFF'); ls.addColorStop(1, '#B8A6FF');
-x.lineWidth = 9; x.lineJoin = 'miter'; x.strokeStyle = ls; x.lineCap = 'square'; x.stroke(new Path2D(LA_L)); x.lineCap = 'butt'; x.stroke(new Path2D(LA_A));
-x.stroke(new Path2D(LA_X));
-x.restore();
+const L = 84, lx = M - L * 0.25, ly = M - 14;
+drawLAMark(x, lx, ly, L);
 x.textBaseline = 'alphabetic';
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
-x.fillStyle = '#F4F2FB'; x.font = '600 26px Montserrat, Inter, sans-serif'; sp('9px'); x.fillText('COACHING', lx + L + 22, ly + L / 2 + 9); sp('0px');
+x.fillStyle = '#F4F2FB'; x.font = '600 22px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('COACHING', lx + L * 0.9 + 16, ly + L * 0.783); sp('0px');
 const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 104;
 stats.forEach((st, i) => {
