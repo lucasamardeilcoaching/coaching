@@ -489,3 +489,12 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .ip-tbl td.ip-ex{font-weight:700;color:#F4F2FB}
 .ip-tbl td:nth-child(2){text-align:center;width:52px}
 @media (max-width:640px){.ip-tbl{font-size:13px}.ip-tbl th,.ip-tbl td{padding:8px 6px}.ip-tbl td:nth-child(2){width:40px}}
+
+/* récap de séance : version épurée */
+.recap.mini .recap-shade{background:linear-gradient(180deg,rgba(11,9,24,.45) 0%,rgba(11,9,24,0) 18%,rgba(11,9,24,0) 55%,rgba(11,9,24,.78) 78%,rgba(11,9,24,.97) 100%)}
+.recap.mini .recap-title{font-size:30px;margin:0}
+.recap-line{height:1px;background:rgba(244,242,251,.35);margin:6px 0 4px}
+.recap-min{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-bottom:10px}
+.recap-min div{display:flex;flex-direction:column;gap:2px}
+.recap-min strong{font-family:'Space Grotesk',sans-serif;font-size:24px;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums}
+.recap-min span{font-size:9.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:rgba(244,242,251,.6)}

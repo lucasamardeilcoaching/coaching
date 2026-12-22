@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 00';
+const APP_VERSION = '22 décembre · 23 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -639,22 +639,20 @@ const b = S.bilan;
 const ex = b.exTon || [];
 const max = Math.max(1, ...ex.map((x) => x.ton));
 return `<div class="screen">
-<div class="recap" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
+<div class="recap mini" id="recap" role="img" aria-label="Récap de la séance ${esc(b.name)}">
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
 <div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LUCAS AMARDEIL</span><span class="brand-2">COACHING</span></span></div>
 <div class="recap-grow"></div>
-${b.prs && b.prs.length ? `<span class="recap-pr">🏆 ${b.prs.length > 1 ? b.prs.length + ' records battus' : 'Nouveau record'} · ${esc(b.prs.map((p) => p.name).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '))}</span>` : ''}
-<span class="recap-kicker">Séance terminée</span>
+${b.prs && b.prs.length ? `<span class="recap-pr">🏆 ${b.prs.length > 1 ? b.prs.length + ' records' : 'Nouveau record'}</span>` : ''}
 <h1 class="recap-title">${esc(b.name)}</h1>
-<div class="recap-stats">
-<div><span>Durée</span><strong>${clock(b.duration)}</strong></div>
-<div><span>Tonnage</span><strong>${fmt(Math.round(b.tonnage), 0)} kg</strong></div>
-<div><span>Séries</span><strong>${b.done}/${b.total}</strong></div>
+<div class="recap-line"></div>
+<div class="recap-min">
+<div><strong>${recapDur(b.duration)}</strong><span>Durée</span></div>
+<div><strong>${b.done}</strong><span>Séries</span></div>
+<div><strong>${fmt(b.reps || 0, 0)}</strong><span>Reps</span></div>
 </div>
-${ex.length ? `<div class="recap-chart"><span class="recap-chart-t">Tonnage par exercice</span>${ex.map((x, i) => `<div class="rc-row"><span class="rc-name">${esc(x.name)}</span><span class="rc-bar"><i style="width:${Math.max(4, Math.round(x.ton / max * 100))}%;${i ? '' : 'background:var(--green)'}"></i></span><strong>${fmt(Math.round(x.ton), 0)} kg</strong></div>`).join('')}</div>` : ''}
-<p class="recap-quote">${esc(b.quote)}</p>
 </div>
 </div>
 <button class="btn primary" data-act="recap-share">${svg('M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', 20, '#120E24')}Enregistrer / partager l’image</button>
@@ -663,6 +661,7 @@ ${ex.length ? `<div class="recap-chart"><span class="recap-chart-t">Tonnage par 
 <button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
 </div>`;
 }
+const recapDur = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 function exTonnage(sess) {
 return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.doneRow ? (num(s.doneRow.load_kg) || 0) * (s.doneRow.reps || 0) : 0), 0) }))
 .filter((x) => x.ton > 0).sort((a, b) => b.ton - a.ton).slice(0, 5);
@@ -716,7 +715,7 @@ x.fillStyle = '#0B0918'; x.fillRect(0, 0, W, H);
 const img = await loadRecapBg();
 if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.width * r, h = img.height * r; x.imageSmoothingQuality = 'high'; x.drawImage(img, (W - w) / 2, (H - h) / 2 - H * 0.12, w, h); }
 const g = x.createLinearGradient(0, 0, 0, H);
-g.addColorStop(0, 'rgba(18,14,36,.35)'); g.addColorStop(0.32, 'rgba(18,14,36,0)'); g.addColorStop(0.47, 'rgba(18,14,36,.6)'); g.addColorStop(0.6, 'rgba(11,9,24,.95)'); g.addColorStop(1, 'rgba(11,9,24,1)');
+g.addColorStop(0, 'rgba(11,9,24,.45)'); g.addColorStop(0.18, 'rgba(11,9,24,0)'); g.addColorStop(0.55, 'rgba(11,9,24,0)'); g.addColorStop(0.78, 'rgba(11,9,24,.78)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
 const L = 96, lx = M, ly = 84;
 const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
@@ -730,44 +729,18 @@ const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
 x.fillStyle = '#F4F2FB'; x.font = '600 34px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LUCAS AMARDEIL', lx + L + 28, ly + 48);
 x.fillStyle = '#B8A6FF'; x.font = '500 20px Montserrat, Inter, sans-serif'; sp('14px'); x.fillText('COACHING', lx + L + 28, ly + 84);
 sp('0px');
-let y = H - 110;
-x.fillStyle = '#C9C3E3'; x.font = 'italic 500 32px Inter, sans-serif';
-const ql = wrapText(x, b.quote, W - 2 * M).slice(0, 2); for (let i = ql.length - 1; i >= 0; i--) { x.fillText(ql[i], M, y); y -= 46; }
-y -= 34;
-const ex = b.exTon || [];
-if (ex.length) {
-const max = Math.max(1, ...ex.map((e) => e.ton)); const rowH = 66; const boxH = 84 + ex.length * rowH + 16;
-const top = y - boxH;
-x.fillStyle = 'rgba(29,24,56,.82)'; x.beginPath(); x.roundRect(M, top, W - 2 * M, boxH, 30); x.fill();
-x.fillStyle = '#A9A3C4'; x.font = '600 28px Inter, sans-serif'; x.fillText('Tonnage par exercice', M + 36, top + 56);
-const nameW = 300, valW = 170, barX = M + 36 + nameW + 16, barW = W - 2 * M - 72 - nameW - 16 - valW - 16;
-ex.forEach((e, i) => {
-const ry = top + 84 + i * rowH;
-x.fillStyle = '#D9D3F2'; x.font = '500 30px Inter, sans-serif'; x.fillText(clip(x, e.name, nameW), M + 36, ry + 40);
-x.fillStyle = 'rgba(184,166,255,.16)'; x.beginPath(); x.roundRect(barX, ry + 14, barW, 32, 16); x.fill();
-const bw = Math.max(32, barW * e.ton / max);
-const bg = x.createLinearGradient(barX, 0, barX + bw, 0);
-if (i === 0) { bg.addColorStop(0, '#6FCF9B'); bg.addColorStop(1, '#9FE3BC'); } else { bg.addColorStop(0, '#7A68C8'); bg.addColorStop(1, '#B8A6FF'); }
-x.fillStyle = bg; x.beginPath(); x.roundRect(barX, ry + 14, bw, 32, 16); x.fill();
-x.fillStyle = '#F4F2FB'; x.font = '700 32px "Space Grotesk", Inter, sans-serif'; const t = fmt(Math.round(e.ton), 0) + ' kg'; x.fillText(t, W - M - 36 - x.measureText(t).width, ry + 41);
+const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS']];
+const colW = (W - 2 * M) / 3; const baseY = H - 150;
+stats.forEach((st, i) => {
+const sx = M + i * colW;
+x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif'; x.fillText(st[0], sx, baseY);
+x.fillStyle = 'rgba(244,242,251,.6)'; x.font = '600 24px Inter, sans-serif'; sp('5px'); x.fillText(st[1], sx, baseY + 48); sp('0px');
 });
-y = top - 24;
-}
-const stats = [['Durée', clock(b.duration)], ['Tonnage', fmt(Math.round(b.tonnage), 0) + ' kg'], ['Séries', b.done + '/' + b.total]];
-const gap = 20, cw = (W - 2 * M - 2 * gap) / 3, ch = 130, by = y - ch;
-stats.forEach((s, i) => {
-const bx = M + i * (cw + gap); const hi = i === 1;
-x.fillStyle = hi ? '#B8A6FF' : 'rgba(29,24,56,.88)'; x.beginPath(); x.roundRect(bx, by, cw, ch, 28); x.fill();
-x.fillStyle = hi ? '#120E24' : '#A9A3C4'; x.font = '600 26px Inter, sans-serif'; x.fillText(s[0], bx + 28, by + 46);
-x.fillStyle = hi ? '#120E24' : '#F4F2FB'; let fs = 50; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
-while (x.measureText(s[1]).width > cw - 56 && fs > 30) { fs -= 2; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`; }
-x.fillText(s[1], bx + 28, by + 104);
-});
-y = by - 40;
-x.fillStyle = '#F4F2FB'; x.font = '700 76px "Space Grotesk", Inter, sans-serif';
-const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 84; }
-x.fillStyle = '#B8A6FF'; x.font = '700 30px Inter, sans-serif'; sp('3px'); x.fillText('SÉANCE TERMINÉE', M, y + 8); sp('0px');
-if (b.prs && b.prs.length) { const t = '🏆 ' + (b.prs.length > 1 ? b.prs.length + ' records battus' : 'Nouveau record') + ' · ' + b.prs.map((p) => p.name).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '); x.font = '700 34px Inter, sans-serif'; const tw = Math.min(W - 2 * M, x.measureText(t).width + 56); const ty = y - 80; x.fillStyle = 'rgba(255,214,102,.18)'; x.beginPath(); x.roundRect(M, ty, tw, 58, 29); x.fill(); x.fillStyle = '#FFD666'; x.fillText(clip(x, t, tw - 56), M + 28, ty + 41); }
+x.fillStyle = 'rgba(244,242,251,.35)'; x.fillRect(M, baseY - 120, W - 2 * M, 2);
+let y = baseY - 170;
+x.fillStyle = '#F4F2FB'; x.font = '700 92px "Space Grotesk", Inter, sans-serif';
+const tl = wrapText(x, b.name, W - 2 * M).slice(0, 2); for (let i = tl.length - 1; i >= 0; i--) { x.fillText(tl[i], M, y); y -= 100; }
+if (b.prs && b.prs.length) { x.fillStyle = '#FFD666'; x.font = '700 30px Inter, sans-serif'; sp('2px'); x.fillText('🏆 ' + (b.prs.length > 1 ? b.prs.length + ' RECORDS' : 'NOUVEAU RECORD'), M, y - 6); sp('0px'); }
 return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function wrapText(x, txt, max) {
@@ -3300,7 +3273,7 @@ const tonnage = rows.reduce((a, r) => a + (num(r.load_kg) || 0) * (r.reps || 0),
 try { const up = { duration_s: duration, tonnage_kg: Math.round(tonnage * 10) / 10 }; if (diff) up.difficulty = diff; await dbUpdate('done_sessions', ds.id, up); ds.duration_s = duration; ds.tonnage_kg = tonnage; if (diff) ds.difficulty = diff; } catch (e) { return; }
 const rems = S.remarks[ds.id] || [];
 S.bilan = {
-prs: (S.run && S.run.prs) || [], name: sess.name, duration, tonnage, done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
+prs: (S.run && S.run.prs) || [], name: sess.name, duration, tonnage, reps: rows.reduce((a, r) => a + (Number(r.reps) || 0), 0), done: k.done, total: k.total, dsId: ds.id, note: ds.final_note || '', at: Date.now(), exTon: exTonnage(sess),
 quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
 recap: sess.ex.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.doneRow).map((s) => `${fmt(s.doneRow.load_kg)} × ${s.doneRow.reps}`).join(' · '), note: (rems.find((r) => norm(r.exercise) === norm(e.name)) || {}).body || '' }))
 };
