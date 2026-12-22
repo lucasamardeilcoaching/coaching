@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '23 décembre · 0 h 30';
+const APP_VERSION = '23 décembre · 0 h 35';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -654,7 +654,7 @@ ${S.recapPrev && S.recapPrev.at === b.at ? `<img class="${S.recapFmt === 'band' 
 <div class="recap-grow"></div>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-min">
-<div><strong>${recapDur(b.duration)}</strong><span>Durée</span></div>
+<div><strong>${recapDur(b.duration)}</strong><span>&nbsp;</span></div>
 <div><strong>${b.done}</strong><span>Séries</span></div>
 <div><strong>${fmt(b.reps || 0, 0)}</strong><span>Reps</span></div>
 <div><strong>${fmt(Math.round(b.tonnage || 0), 0)}<small> kg</small></strong><span>Tonnage</span></div>
@@ -767,7 +767,7 @@ const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
 x.textBaseline = 'alphabetic';
 const L = 68; drawLAMark(x, M - L * 0.25, 30, L);
 x.fillStyle = '#F4F2FB'; x.font = '600 19px Montserrat, Inter, sans-serif'; sp('7px'); x.fillText('COACHING', M - L * 0.25 + L * 0.9 + 14, 30 + L * 0.783); sp('0px');
-const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
+const stats = [[recapDur(b.duration), ''], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 78;
 stats.forEach((st, i) => {
 const sx = M + i * colW; let fs = 54; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
@@ -797,7 +797,7 @@ drawLAMark(x, lx, ly, L);
 x.textBaseline = 'alphabetic';
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
 x.fillStyle = '#F4F2FB'; x.font = '600 22px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('COACHING', lx + L * 0.9 + 16, ly + L * 0.783); sp('0px');
-const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
+const stats = [[recapDur(b.duration), ''], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 104;
 stats.forEach((st, i) => {
 const sx = M + i * colW; let fs = 54; x.font = `700 ${fs}px "Space Grotesk", Inter, sans-serif`;
