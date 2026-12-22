@@ -472,3 +472,6 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .next-card{border:1px dashed rgba(184,166,255,.45)!important;gap:6px}
 .next-sess{width:100%;background:none;border:none;border-top:1px solid rgba(184,166,255,.12);color:inherit;font:inherit;padding:10px 0;text-align:left}
 .next-ex{display:flex;flex-direction:column;gap:6px;padding:0 0 10px 6px}
+
+/* présentiel : formulaire de séance lisible sur téléphone */
+@media (max-width:640px){.ipf-head{display:none}.ipf-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) 36px;padding:8px 0;border-top:1px solid var(--line)}.ipf-row [data-k=name]{grid-column:1/-1;font-weight:600}}
