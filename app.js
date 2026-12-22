@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 59';
+const APP_VERSION = '23 décembre · 0 h 05';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -671,14 +671,14 @@ return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.d
 .filter((x) => x.ton > 0).sort((a, b) => b.ton - a.ton).slice(0, 5);
 }
 let recapBgImg = null, recapBgFor = null;
-const recapBgSrc = () => (S.recapBg && S.recapBg.recap_bg_url) || 'recap-bg.jpg';
+const recapBgSrc = () => (S.recapBg && S.recapBg.recap_bg_url) || 'recap-bg-hd.jpg';
 function loadRecapBg() {
 const src = recapBgSrc();
 if (recapBgImg && recapBgFor === src) return Promise.resolve(recapBgImg);
 return new Promise((res) => {
 const i = new Image(); if (/^https?:/.test(src)) i.crossOrigin = 'anonymous';
 i.onload = () => { recapBgImg = i; recapBgFor = src; res(i); };
-i.onerror = () => { if (src !== 'recap-bg.jpg') { const j = new Image(); j.onload = () => { recapBgImg = j; recapBgFor = src; res(j); }; j.onerror = () => res(null); j.src = 'recap-bg.jpg'; } else res(null); };
+i.onerror = () => { if (src !== 'recap-bg-hd.jpg') { const j = new Image(); j.onload = () => { recapBgImg = j; recapBgFor = src; res(j); }; j.onerror = () => res(null); j.src = 'recap-bg-hd.jpg'; } else res(null); };
 i.src = src;
 });
 }
