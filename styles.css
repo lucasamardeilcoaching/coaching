@@ -507,3 +507,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .recap.mini .recap-min{grid-template-columns:repeat(4,minmax(0,1fr))}
 .recap.mini .recap-min strong{font-size:clamp(15px,5vw,22px)}
 .recap-min small{font-size:.6em;font-weight:700}
+.la-mark{width:34px;height:34px;flex:none;display:block}

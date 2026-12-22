@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '22 décembre · 23 h 40';
+const APP_VERSION = '22 décembre · 23 h 50';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -643,7 +643,7 @@ return `<div class="screen">
 <img class="recap-bg" src="${esc(recapBgSrc())}" alt="">
 <div class="recap-shade"></div>
 <div class="recap-in">
-<div class="recap-brand">${LOGO('lgr')}<span class="brand-txt"><span class="brand-1">LA</span><span class="brand-2">COACHING</span></span></div>
+<div class="recap-brand">${LA_MARK}<span class="recap-la">COACHING</span></div>
 <div class="recap-grow"></div>
 <h1 class="recap-title">${esc(b.name)}</h1>
 <div class="recap-min">
@@ -661,6 +661,8 @@ return `<div class="screen">
 <button class="btn primary" data-act="save-final">Enregistrer et revenir à l’accueil</button>
 </div>`;
 }
+const LA_L = 'M32 30V90H60', LA_A = 'M58 90L79 30L100 90', LA_X = 'M65 70H93';
+const LA_MARK = `<svg class="la-mark" viewBox="0 0 120 120" aria-label="LA Coaching"><defs><linearGradient id="la-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A1C7A"/><stop offset="1" stop-color="#140A2E"/></linearGradient><linearGradient id="la-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D9D0FF"/></linearGradient></defs><rect x="1" y="1" width="118" height="118" rx="30" fill="url(#la-b)" stroke="rgba(184,166,255,.45)" stroke-width="2"/><path d="${LA_L}" fill="none" stroke="url(#la-s)" stroke-width="7" stroke-linecap="square"/><path d="${LA_A}" fill="none" stroke="url(#la-s)" stroke-width="7"/><path d="${LA_X}" fill="none" stroke="#B8A6FF" stroke-width="7"/></svg>`;
 const recapDur = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 function exTonnage(sess) {
 return sess.ex.map((e) => ({ name: e.name, ton: e.sets.reduce((a, s) => a + (s.doneRow ? (num(s.doneRow.load_kg) || 0) * (s.doneRow.reps || 0) : 0), 0) }))
@@ -718,17 +720,17 @@ if (img) { const r = Math.max(W / img.width, H / img.height); const w = img.widt
 const g = x.createLinearGradient(0, 0, 0, H);
 g.addColorStop(0, 'rgba(11,9,24,.5)'); g.addColorStop(0.16, 'rgba(11,9,24,0)'); g.addColorStop(0.5, 'rgba(11,9,24,0)'); g.addColorStop(0.74, 'rgba(11,9,24,.8)'); g.addColorStop(1, 'rgba(11,9,24,.97)');
 x.fillStyle = g; x.fillRect(0, 0, W, H);
-const L = 64, lx = M, ly = M;
-const lg = x.createLinearGradient(lx, ly, lx + L, ly + L); lg.addColorStop(0, '#3A1C7A'); lg.addColorStop(1, '#1A0B38');
-x.fillStyle = lg; x.beginPath(); x.roundRect(lx, ly, L, L, L * 27 / 120); x.fill();
-x.save(); x.translate(lx + L / 2, ly + L / 2); x.scale(L / 120 * 0.72, L / 120 * 0.72); x.translate(-60, -60);
-const R = (X, Y, w2, h2, rr, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w2, h2, rr); x.fill(); };
-R(18, 57, 84, 6, 3, '#B8A6FF'); [[15, 43, 8, 34, 4], [26, 31, 11, 58, 5.5], [40, 53, 4, 14, 2], [76, 53, 4, 14, 2], [83, 31, 11, 58, 5.5], [97, 43, 8, 34, 4]].forEach((a) => R(...a, '#F4F2FB'));
+const L = 72, lx = M, ly = M;
+x.save(); x.translate(lx, ly); x.scale(L / 120, L / 120);
+const lb = x.createLinearGradient(0, 0, 120, 120); lb.addColorStop(0, '#3A1C7A'); lb.addColorStop(1, '#140A2E');
+x.fillStyle = lb; x.beginPath(); x.roundRect(1, 1, 118, 118, 30); x.fill(); x.strokeStyle = 'rgba(184,166,255,.45)'; x.lineWidth = 2; x.stroke();
+const ls = x.createLinearGradient(0, 0, 120, 120); ls.addColorStop(0, '#FFFFFF'); ls.addColorStop(1, '#D9D0FF');
+x.lineWidth = 7; x.lineJoin = 'miter'; x.strokeStyle = ls; x.lineCap = 'square'; x.stroke(new Path2D(LA_L)); x.lineCap = 'butt'; x.stroke(new Path2D(LA_A));
+x.strokeStyle = '#B8A6FF'; x.stroke(new Path2D(LA_X));
 x.restore();
 x.textBaseline = 'alphabetic';
 const sp = (v) => { if ('letterSpacing' in x) x.letterSpacing = v; };
-x.fillStyle = '#F4F2FB'; x.font = '600 30px Montserrat, Inter, sans-serif'; sp('8px'); x.fillText('LA', lx + L + 22, ly + 30);
-x.fillStyle = '#B8A6FF'; x.font = '500 17px Montserrat, Inter, sans-serif'; sp('11px'); x.fillText('COACHING', lx + L + 22, ly + 58); sp('0px');
+x.fillStyle = '#F4F2FB'; x.font = '600 26px Montserrat, Inter, sans-serif'; sp('9px'); x.fillText('COACHING', lx + L + 22, ly + L / 2 + 9); sp('0px');
 const stats = [[recapDur(b.duration), 'DURÉE'], [String(b.done), 'SÉRIES'], [fmt(b.reps || 0, 0), 'REPS'], [fmt(Math.round(b.tonnage || 0), 0) + ' kg', 'TONNAGE']];
 const colW = (W - 2 * M) / 4; const baseY = H - 104;
 stats.forEach((st, i) => {
