@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '23 décembre · 0 h 35';
+const APP_VERSION = '23 décembre · 21 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -87,7 +87,7 @@ if (event === 'PASSWORD_RECOVERY') { S.recovery = true; S.user = session && sess
 if (event === 'SIGNED_OUT') { resetState(); render(); }
 });
 function resetState() {
-Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {}, oneRm: [], photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null });
+Object.assign(S, { user: null, role: null, me: null, cur: null, prev: null, sessions: [], done: {}, sets: {}, remarks: {}, vals: {}, run: null, rest: null, bilan: null, screen: 'accueil', records: [], best: [], messages: [], logs: {}, oneRm: [], photos: [], photoUrls: {}, photoBusy: {}, poseDraft: {}, photoWeek: null, lightbox: null, cl: null, clIp: null, bw: null });
 stopTicker();
 }
 async function boot() {
@@ -102,7 +102,7 @@ try {
 const isCoach = await q(sb.rpc('is_coach'), true).catch(() => false);
 S.role = isCoach ? 'coach' : 'student';
 if (S.role === 'coach') { S.screen = 'activite'; await loadCoach(); const h = location.hash.slice(1); if (['cmessages', 'eleves'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
-else { S.screen = 'accueil'; await loadStudent(); const h = location.hash.slice(1); if (['messages', 'semaine', 'checkin', 'progres'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
+else { S.screen = 'accueil'; await loadStudent(); if (!S.me) await loadClient(); const h = location.hash.slice(1); if (['messages', 'semaine', 'checkin', 'progres'].includes(h)) S.screen = h; if (location.hash) history.replaceState(null, '', location.pathname + location.search); pushCheck(); }
 } catch (e) { console.error(e); }
 S.loading = false; render();
 if (S.role === 'student' && S.run) startTicker();
@@ -417,7 +417,8 @@ label, target, imposed, proposed, last,
 lastTxt: last ? `${fmt(last.load_kg)} kg × ${last.reps == null ? '—' : last.reps}${last.effort ? ' · ' + S.scale + ' ' + last.effort : ''}` : '',
 lastLbl: last ? (last._date && !last._prevWeek ? `Dernière fois (${dayShort(isoDay(new Date(last._date)))})` : 'Semaine dernière') : '',
 kgHint: coachLoad != null ? fmt(coachLoad) : (last && last.load_kg != null ? fmt(last.load_kg) : 'kg'),
-repsHint: last && last.reps != null ? String(last.reps) : (firstInt(l.reps) || 'reps')
+repsHint: l.is_strength && firstInt(l.reps) ? String(firstInt(l.reps)) : (last && last.reps != null ? String(last.reps) : (firstInt(l.reps) || 'reps')),
+planReps: l.is_strength && num(firstInt(l.reps)) != null ? num(firstInt(l.reps)) : null
 };
 }
 function effortOpts() { return S.scale === 'RIR' ? ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] : ['6', '6,5', '7', '7,5', '8', '8,5', '9', '9,5', '10']; }
@@ -450,6 +451,7 @@ if (S.loading && S.user) { $app.innerHTML = '<div class="boot"><div class="spinn
 if (!S.user) { $app.classList.remove('coach'); $app.innerHTML = viewLogin(); return; }
 let html = '';
 if (S.role === 'coach') html = viewCoach();
+else if (S.role === 'client') html = viewClient();
 else if (!S.me) html = `<div class="screen no-nav">${brand(true)}<div class="card"><h2>Compte pas encore relié</h2><p class="empty">Ton compte est bien créé, mais Lucas ne l’a pas encore relié à ta fiche élève. Préviens-le, puis reconnecte-toi.</p></div><button class="btn dark" data-act="logout">Se déconnecter</button></div>`;
 else html = viewStudent();
 $app.classList.toggle('coach', S.role === 'coach');
@@ -485,6 +487,49 @@ return `<form class="login" data-form="newpass" novalidate>
 }
 function nav(items) {
 return `<nav class="nav" style="--cols:${items.length}" aria-label="Navigation">${items.map((t) => `<button data-act="go" data-to="${t[0]}" class="${S.screen === t[0] ? 'on' : ''}" ${S.screen === t[0] ? 'aria-current="page"' : ''}><span class="pill">${svg(t[2])}${t[3] ? `<span class="badge">${t[3]}</span>` : ''}</span><span class="lbl">${t[1]}</span></button>`).join('')}</nav>`;
+}
+/* ----- client présentiel (lecture seule) ----- */
+async function loadClient() {
+const d = await q(sb.rpc('my_ip_client'), true).catch(() => null);
+if (!d || !d.id) return;
+S.role = 'client'; S.cl = d; S.clIp = { clients: [d], packs: (d.packs || []).map((x) => ({ ...x, client_id: d.id })), sessions: (d.sessions || []).map((x) => ({ ...x, client_id: d.id })) };
+S.bw = (await q(sb.from('ip_bodyweights').select('day,weight').eq('client_id', d.id).order('day'), true).catch(() => [])) || [];
+if (!['accueil', 'seances', 'poids', 'compte'].includes(S.screen)) S.screen = 'accueil';
+}
+function clSessTable(x) {
+const L = (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name);
+const kg = (v) => { const t = String(v == null ? '' : v).trim(); if (!t) return '—'; if (/kg/i.test(t) || !/\d/.test(t)) return esc(t); return esc(t.replace(/-?\d+(?:[.,]\d+)?(?:\s*\/\s*-?\d+(?:[.,]\d+)?)*/, (m) => m + ' kg')); };
+return L.length ? `<div class="ip-tbl-wrap"><table class="ip-tbl"><thead><tr><th>Exercice</th><th>Séries</th><th>Reps</th><th>Charge</th></tr></thead><tbody>${L.map((l) => `<tr><td class="ip-ex">${esc(l.name)}</td><td>${esc(l.sets == null ? '—' : String(l.sets))}</td><td>${esc(l.reps || '—')}</td><td>${kg(l.load)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty" style="margin:0">Le détail de cette séance n’a pas été renseigné.</p>';
+}
+function clSessTitle(x, st) { return (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance') + ' · ' + ipDay(x.session_date); }
+function clCount(x) { const L = (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name); const ex = x.exercises_count != null ? x.exercises_count : L.length; const se = x.sets_count != null ? x.sets_count : L.reduce((a, l) => a + (Number(l.sets) || 0), 0); return [ex ? `${ex} exercice${ex > 1 ? 's' : ''}` : '', se ? `${se} série${se > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
+function clPackCard(st) {
+const c = S.cl;
+if (c.billing === 'pack' && st.pack) {
+const p = st.pack; const pct = Math.min(100, Math.round(st.used / p.sessions_total * 100));
+return `<div class="card accent"><span class="kicker">Mon pack</span><div class="row between" style="gap:8px;align-items:baseline"><span class="t-14"><strong class="ip-big">${st.used}</strong> / ${p.sessions_total} séances faites</span>${st.left ? `<span class="tag run">Il en reste ${st.left}</span>` : '<span class="tag pain">Pack terminé</span>'}</div><div class="ip-bar"><i style="width:${pct}%"></i></div>${st.left ? '' : '<span class="t-13 c-muted">Parle à Lucas pour renouveler ton pack.</span>'}</div>`;
+}
+return `<div class="card accent"><span class="kicker">Mon suivi</span><span class="t-14"><strong class="ip-big">${st.done.length}</strong> séance${st.done.length > 1 ? 's' : ''} faite${st.done.length > 1 ? 's' : ''} avec Lucas</span></div>`;
+}
+function viewClient() {
+const st = ipState(S.cl.id, S.clIp);
+const list = st.done.slice().sort((a, b) => String(b.session_date).localeCompare(String(a.session_date)) || String(b.created_at).localeCompare(String(a.created_at)));
+const first = String(S.cl.name || '').trim().split(/\s+/)[0];
+let body;
+if (S.screen === 'compte') body = viewCompte();
+else if (S.screen === 'poids') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Suivi</span><h1>Mon poids</h1></div>${viewMyWeight()}</div>`;
+else if (S.screen === 'seances') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Historique</span><h1>Mes séances</h1><span class="sub">${list.length} séance${list.length > 1 ? 's' : ''} faite${list.length > 1 ? 's' : ''} avec Lucas</span></div>
+${list.length ? list.map((x, i) => `<details class="card cl-sess" ${i === 0 ? 'open' : ''}><summary class="row between" style="gap:8px;cursor:pointer;list-style:none"><span class="col"><span class="t-15 t-strong">${esc(clSessTitle(x, st))}</span><span class="t-12 c-muted">${clCount(x)}</span></span><span class="c-muted cl-chev" aria-hidden="true">›</span></summary>${clSessTable(x)}</details>`).join('') : '<div class="card"><p class="empty" style="margin:0">Tes séances apparaîtront ici après chaque séance avec Lucas.</p></div>'}
+</div>`;
+else {
+const last = list[0];
+body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Coaching en présentiel</span><h1>Salut ${esc(first)}</h1></div>
+${clPackCard(st)}
+${last ? `<div class="card"><div class="row between" style="gap:8px"><span class="col"><span class="kicker">Dernière séance</span><span class="t-15 t-strong">${esc(clSessTitle(last, st))}</span></span></div>${clSessTable(last)}${list.length > 1 ? `<button class="btn dark small" data-act="go" data-to="seances" style="align-self:flex-start">Voir toutes mes séances (${list.length})</button>` : ''}</div>` : '<div class="card"><p class="empty" style="margin:0">Ta première séance apparaîtra ici dès que Lucas l’aura enregistrée.</p></div>'}
+${bwHome()}
+</div>`;
+}
+return body + nav([['accueil', 'Accueil', ICON.home], ['seances', 'Séances', ICON.lift], ['poids', 'Poids', ICON.prog]]);
 }
 /* ----- élève ----- */
 function viewStudent() {
@@ -624,7 +669,7 @@ ${info.imposed != null ? `<span class="set-imposed">Charge imposée par ton coac
 ${info.proposed != null ? `<span class="set-proposed">Charge proposée par ton coach : ${fmt(info.proposed)} kg</span>` : ''}
 <div class="set-grid">
 <label>Charge (kg)<input class="set-input${info.imposed != null || info.proposed != null || (info.last && info.last.load_kg != null) ? ' sugg' : ''}" inputmode="decimal" autocomplete="off" data-v="kg" value="${esc(v.kg || '')}" placeholder="${esc(info.kgHint)}"></label>
-<label>Reps<input class="set-input${info.last && info.last.reps != null ? ' sugg' : ''}" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
+<label>Reps<input class="set-input${info.planReps != null || (info.last && info.last.reps != null) ? ' sugg' : ''}" inputmode="numeric" autocomplete="off" data-v="reps" value="${esc(v.reps || '')}" placeholder="${esc(info.repsHint)}"></label>
 <label>${S.scale}<select class="set-input" data-v="eff"><option value="">—</option>${effortOpts().map((o) => `<option value="${o}" ${String(v.eff || '').replace('.', ',') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
 <button class="check ${busy ? 'busy' : ''}" data-act="toggle-set" aria-label="${done ? 'Annuler la série' : 'Valider la série'}" aria-pressed="${done}">${CHECK}</button>
 </div>
@@ -1645,8 +1690,8 @@ return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma f
 }
 function viewCompte() {
 return `<div class="screen">${brand(false)}
-<div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
-${pushCard(false)}
+<div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : S.role === 'client' ? ((S.cl && S.cl.name) || '') : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
+${S.role === 'client' ? '' : pushCard(false)}
 ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
 <label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
@@ -2663,11 +2708,12 @@ q(sb.from('ip_packs').select('*').order('created_at')),
 q(sb.from('ip_sessions').select('*').order('session_date'))
 ]);
 C.ip = { clients: cl || [], packs: pk || [], sessions: se || [] };
+sb.rpc('coach_ip_auth').then(({ data }) => { C.ipAuth = {}; (data || []).forEach((r) => { C.ipAuth[r.client_id] = r; }); render(); }).catch(() => {});
 } catch (e) { C.ip = C.ip || { clients: [], packs: [], sessions: [] }; }
 render();
 }
-function ipState(cid) {
-const I = S.coach.ip; const packs = I.packs.filter((p) => p.client_id === cid);
+function ipState(cid, I) {
+I = I || S.coach.ip; const packs = I.packs.filter((p) => p.client_id === cid);
 const sess = I.sessions.filter((x) => x.client_id === cid);
 const done = sess.filter((x) => x.status === 'done');
 const num = {}; packs.forEach((p) => { done.filter((x) => x.pack_id === p.id).sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)) || String(a.created_at).localeCompare(String(b.created_at))).forEach((x, i) => { num[x.id] = { n: i + 1, of: p.sessions_total }; }); });
@@ -2720,6 +2766,8 @@ ${st.pack && !st.pack.paid ? `<button class="btn green small" data-act="ip-pack-
 ${st.pack && !st.done.some((x) => x.pack_id === st.pack.id) ? `<button class="link-btn ${S.coach.packDel === st.pack.id ? 'c-red' : 'c-muted'}" data-act="ip-pack-del" data-id="${st.pack.id}" style="align-self:flex-start">${S.coach.packDel === st.pack.id ? 'Confirmer : supprimer définitivement ce pack' : 'Supprimer ce pack (créé par erreur)'}</button>` : ''}`}
 <label class="field">Notes<textarea class="textarea" rows="2" data-ip-client="${c.id}" data-f="notes" placeholder="Objectifs, blessures, disponibilités…">${esc(c.notes || '')}</textarea></label>
 </div>
+${viewIpAccess(c)}
+${viewIpWeight(c)}
 ${viewAthlete('ip', c.id, c.name)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
 ${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) || ipEmployer(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
@@ -2771,7 +2819,34 @@ if (v('ipf-sets') !== undefined) F.sets_count = ni(v('ipf-sets'));
 if (v('ipf-diff') !== undefined) F.difficulty = v('ipf-diff') ? parseInt(v('ipf-diff'), 10) : null;
 document.querySelectorAll('[data-ipl]').forEach((e) => { const l = F.lines[+e.dataset.ipl]; if (l) l[e.dataset.k] = e.dataset.k === 'sets' ? (e.value === '' ? null : parseInt(e.value, 10) || 0) : e.value; });
 }
+function viewIpAccess(c) {
+const a = (S.coach.ipAuth || {})[c.id]; const never = a && !a.last_sign_in_at;
+return `<div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">📱 Accès à l’appli</h2>${c.user_id ? `<span class="tag ${never ? 'todo' : 'done'}">${never ? 'Jamais connecté' : 'Connecté · ' + dtFr(a && a.last_sign_in_at)}</span>` : '<span class="tag">Pas encore invité</span>'}</div>
+<span class="t-13 c-muted">${esc(c.name)} pourra voir ses séances faites${ipEmployer(c) || ipPerSess(c) ? '' : ', les séances restantes sur son pack'} et noter sa pesée du matin. En lecture seule : il ne voit ni tes notes ni les prix.</span>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field grow" style="min-width:220px">E-mail du client<input class="input" type="email" inputmode="email" autocomplete="off" id="ip-mail-${c.id}" value="${esc(c.email || '')}" placeholder="prenom@exemple.fr"></label><button class="btn ${c.user_id && !never ? 'dark' : 'primary'} small" data-act="ip-invite" data-id="${c.id}" style="height:46px">📩 ${c.user_id ? (never ? 'Renvoyer l’invitation' : 'Renvoyer un lien de connexion') : 'Envoyer l’invitation'}</button></div>
+</div>`;
+}
+function viewIpWeight(c) {
+if (!c.user_id) return '';
+const C = S.coach; C.ipBw = C.ipBw || {};
+if (C.ipBw[c.id] === undefined) { C.ipBw[c.id] = null; q(sb.from('ip_bodyweights').select('day,weight').eq('client_id', c.id).order('day'), true).then((r) => { C.ipBw[c.id] = r || []; render(); }).catch(() => { C.ipBw[c.id] = []; }); return ''; }
+const rows = C.ipBw[c.id]; if (!rows) return '';
+return `<div class="card"><h2>⚖️ Poids de corps</h2>${rows.length ? bwSummary(rows) + bwChart(rows) : `<p class="empty" style="margin:0">${esc(c.name)} n’a pas encore noté de pesée.</p>`}</div>`;
+}
 const IP_ACT = {
+async 'ip-invite'(el) {
+const C = S.coach; const c = C.ip.clients.find((x) => x.id === el.dataset.id); if (!c) return;
+const email = ((document.getElementById('ip-mail-' + c.id) || {}).value || '').trim().toLowerCase();
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Indique une adresse e-mail valide.', true); return; }
+el.disabled = true; const old = el.innerHTML; el.textContent = 'Envoi…';
+try {
+const { data, error } = await sb.functions.invoke('invite-client', { body: { client_id: c.id, email } });
+if (error || !data || !data.ok) { let m = data && data.error; if (!m && error && error.context && error.context.json) { try { m = (await error.context.json()).error; } catch (e2) { /* */ } } throw new Error(m || (error && error.message) || 'erreur'); }
+const r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+if (r.error) throw new Error(/rate|second|limit/i.test(r.error.message) ? 'Trop d’envois rapprochés : réessaie dans une minute.' : r.error.message);
+c.email = email; c.user_id = c.user_id || 'pending'; toast(`Invitation envoyée à ${email} ✓`); loadIp();
+} catch (e) { toast('Envoi impossible : ' + e.message, true); el.disabled = false; el.innerHTML = old; }
+},
 async 'ip-new-client'() {
 const C = S.coach; const name = (document.getElementById('ip-new-name').value || '').trim(); if (!name) { toast('Indique le prénom du client.', true); return; }
 try { const c = await q(sb.from('ip_clients').insert({ name }).select('*').single()); C.ip.clients.push(c); C.ip.clients.sort((a, b) => a.name.localeCompare(b.name, 'fr')); C.ipSel = c.id; toast(`Fiche de ${name} créée`); render(); } catch (e) { /* toast */ }
@@ -3252,7 +3327,7 @@ function findSet(sess, key) { for (const e of sess.ex) { const i = e.sets.findIn
 async function saveSet(sess, e, s, i, v, silent) {
 const info = setInfo(sess, e, s, i);
 const kg = num(v.kg) != null ? num(v.kg) : (info.imposed != null ? info.imposed : (info.proposed != null ? info.proposed : (info.last ? num(info.last.load_kg) : null)));
-const reps = num(v.reps) != null ? Math.round(num(v.reps)) : (info.last && info.last.reps != null ? info.last.reps : (num(firstInt(s.line && s.line.reps)) || null));
+const reps = num(v.reps) != null ? Math.round(num(v.reps)) : info.planReps != null ? info.planReps : (info.last && info.last.reps != null ? info.last.reps : (num(firstInt(s.line && s.line.reps)) || null));
 if (reps == null) { if (!silent) toast('Indique le nombre de répétitions.', true); return false; }
 const ds = await ensureDoneSession(sess);
 const row = { done_session_id: ds.id, planned_line_id: s.line ? s.line.id : null, exercise: e.name, set_number: s.sn, load_kg: kg, reps, effort: v.eff ? String(v.eff).replace('.', ',') : null };
@@ -3577,8 +3652,9 @@ S.user = data.user; await afterLogin();
 } else if (kind === 'bw') {
 const err = document.getElementById('bw-err'); err.textContent = ''; const w = num(val('weight'));
 if (!(w > 20 && w < 400)) { err.textContent = 'Indique ton poids en kg (ex. 78,4).'; return; }
-const row = { student_id: S.me.id, day: isoDay(new Date()), weight: Math.round(w * 10) / 10 }; const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
-try { await q(sb.from('bodyweights').upsert(row, { onConflict: 'student_id,day' })); S.bw = S.bw.filter((x) => x.day !== row.day).concat([row]); toast('Pesée enregistrée ✓'); render(); } catch (e) { btn.disabled = false; }
+const isCl = S.role === 'client';
+const row = { ...(isCl ? { client_id: S.cl.id } : { student_id: S.me.id }), day: isoDay(new Date()), weight: Math.round(w * 10) / 10 }; const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+try { await q(sb.from(isCl ? 'ip_bodyweights' : 'bodyweights').upsert(row, { onConflict: isCl ? 'client_id,day' : 'student_id,day' })); S.bw = S.bw.filter((x) => x.day !== row.day).concat([row]); toast('Pesée enregistrée ✓'); render(); } catch (e) { btn.disabled = false; }
 } else if (kind === 'checkin') {
 const err = document.getElementById('ci-err'); err.textContent = '';
 const row = { student_id: S.me.id, week_start: f.dataset.wk || curWeek(), updated_at: new Date().toISOString() };
