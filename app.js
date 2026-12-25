@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '25 décembre · 23 h 45';
+const APP_VERSION = '26 décembre · 0 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -494,7 +494,7 @@ const d = await q(sb.rpc('my_ip_client'), true).catch(() => null);
 if (!d || !d.id) return;
 S.role = 'client'; S.cl = d; S.clIp = { clients: [d], packs: (d.packs || []).map((x) => ({ ...x, client_id: d.id })), sessions: (d.sessions || []).map((x) => ({ ...x, client_id: d.id })) };
 S.bw = (await q(sb.from('ip_bodyweights').select('day,weight').eq('client_id', d.id).order('day'), true).catch(() => [])) || [];
-if (!['accueil', 'seances', 'poids', 'compte'].includes(S.screen)) S.screen = 'accueil';
+if (!['accueil', 'seances', 'progres', 'poids', 'compte'].includes(S.screen)) S.screen = 'accueil';
 }
 function clSessTable(x) {
 const L = (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name);
@@ -556,26 +556,75 @@ return `<div class="card accent"><span class="kicker">Mon pack</span><div class=
 }
 return `<div class="card accent"><span class="kicker">Mon suivi</span><span class="t-14"><strong class="ip-big">${st.done.length}</strong> séance${st.done.length > 1 ? 's' : ''} faite${st.done.length > 1 ? 's' : ''} avec Lucas</span></div>`;
 }
+function clFeel(x, big) {
+if (x.client_feel) return `<div class="row between cl-feel-done"><span class="t-13 c-muted">Ton ressenti</span><strong class="t-14">${x.client_feel} / 10</strong></div>`;
+const recent = (Date.now() - new Date(x.session_date + 'T12:00:00').getTime()) < 14 * 864e5;
+if (!recent && !big) return '';
+return `<div class="cl-feel"><span class="t-14 t-strong">Comment tu t’es senti ?</span><span class="t-12 c-muted">1 = très facile · 10 = à fond</span><div class="cl-feel-row">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => `<button class="cl-feel-b" data-act="cl-feel" data-id="${x.id}" data-v="${v}">${v}</button>`).join('')}</div></div>`;
+}
+function clPackAlert(st) {
+if (S.cl.billing !== 'pack' || !st.pack || st.left > 2 || st.left < 1) return '';
+return `<div class="card cl-alert"><span class="t-15 t-strong">⏳ Plus que ${st.left} séance${st.left > 1 ? 's' : ''} sur ton pack</span><span class="t-13" style="line-height:1.5">Pense à le renouveler avec Lucas pour continuer sur ta lancée 💪</span></div>`;
+}
+function clExData() {
+const E = {};
+S.clIp.sessions.slice().sort((a, b) => String(a.session_date).localeCompare(String(b.session_date))).forEach((x) => (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name).forEach((l) => {
+const c = clLineCalc(l); if (c.max == null) return; const k = norm(l.name);
+const e = E[k] = E[k] || { k, name: l.name.trim(), pts: [] }; const last = e.pts[e.pts.length - 1];
+if (last && last.d === x.session_date) last.v = Math.max(last.v, c.max); else e.pts.push({ d: x.session_date, v: c.max });
+}));
+const ks = Object.keys(E); ks.forEach((ka) => { const wa = ka.split(' '); const kb = ks.find((k) => k !== ka && E[k] && k.length > ka.length && k.split(' ').length === wa.length && k.split(' ').every((w, i) => w.startsWith(wa[i]))); if (!kb || !E[ka]) return;
+const m = {}; E[ka].pts.concat(E[kb].pts).forEach((p) => { m[p.d] = Math.max(m[p.d] || 0, p.v); }); E[kb].pts = Object.keys(m).sort().map((d) => ({ d, v: m[d] })); delete E[ka]; });
+return Object.values(E).sort((a, b) => b.pts.length - a.pts.length || a.name.localeCompare(b.name, 'fr'));
+}
+function clChart(pts) {
+const W = 340, H = 170, pl = 36, pr = 14, pt = 16, pb = 28;
+const vs = pts.map((p) => p.v); let lo = Math.min(...vs), hi = Math.max(...vs); if (hi - lo < 4) { lo -= 2; hi += 2; } const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi += pad;
+const X = (i) => pts.length === 1 ? (pl + W - pr) / 2 : pl + i * (W - pl - pr) / (pts.length - 1); const Y = (v) => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+const ticks = [lo, (lo + hi) / 2, hi];
+const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+const lab = (d) => dateFr(d + 'T12:00:00', { day: '2-digit', month: '2-digit' });
+return `<svg viewBox="0 0 ${W} ${H}" class="cl-chart" role="img" aria-label="Évolution de la charge">
+<defs><linearGradient id="clg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B8A6FF" stop-opacity=".35"/><stop offset="1" stop-color="#B8A6FF" stop-opacity="0"/></linearGradient></defs>
+${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(184,166,255,.12)"/><text x="${pl - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="10" fill="#9C95B8">${fmt(Math.round(t * 2) / 2)}</text>`).join('')}
+${pts.length > 1 ? `<path d="${path} L${X(pts.length - 1)},${H - pb} L${X(0)},${H - pb} Z" fill="url(#clg)"/><path d="${path}" fill="none" stroke="#B8A6FF" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="4" fill="#F4F2FB" stroke="#B8A6FF" stroke-width="2"/>`).join('')}
+<text x="${X(0)}" y="${H - 8}" font-size="10" fill="#9C95B8" text-anchor="${pts.length > 1 ? 'start' : 'middle'}">${lab(pts[0].d)}</text>${pts.length > 1 ? `<text x="${X(pts.length - 1)}" y="${H - 8}" font-size="10" fill="#9C95B8" text-anchor="end">${lab(pts[pts.length - 1].d)}</text>` : ''}
+</svg>`;
+}
+function viewClProgress() {
+const ex = clExData();
+if (!ex.length) return `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Suivi</span><h1>Mes progrès</h1></div><div class="card"><p class="empty" style="margin:0">Tes courbes apparaîtront ici après tes premières séances avec charges.</p></div></div>`;
+const sel = ex.find((e) => e.k === S.clEx) || ex[0];
+const f = sel.pts[0], l = sel.pts[sel.pts.length - 1], d = l.v - f.v;
+return `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Suivi</span><h1>Mes progrès</h1><span class="sub">Touche un exercice pour voir l’évolution de ta charge.</span></div>
+<div class="card cl-prog"><div class="row between" style="gap:8px;align-items:flex-start"><span class="col"><span class="kicker">${sel.pts.length} séance${sel.pts.length > 1 ? 's' : ''}</span><h2 style="margin:0">${esc(sel.name)}</h2></span><span class="col" style="align-items:flex-end"><strong class="ip-big">${fmt(l.v)} kg</strong>${sel.pts.length > 1 ? `<span class="t-13 ${d > 0 ? 'c-green' : 'c-muted'}">${d > 0 ? '+' : ''}${fmt(d)} kg depuis le ${dateFr(f.d + 'T12:00:00', { day: '2-digit', month: '2-digit' })}</span>` : ''}</span></div>${clChart(sel.pts)}</div>
+<div class="cl-ex-list">${ex.map((e) => { const dd = e.pts[e.pts.length - 1].v - e.pts[0].v; return `<button class="cl-ex ${e.k === sel.k ? 'on' : ''}" data-act="cl-ex" data-k="${esc(e.k)}"><span class="t-14 t-strong">${esc(e.name)}</span><span class="t-13"><strong>${fmt(e.pts[e.pts.length - 1].v)} kg</strong>${e.pts.length > 1 && dd > 0 ? ` <em class="up">+${fmt(dd)}</em>` : ''}</span></button>`; }).join('')}</div>
+</div>`;
+}
 function viewClient() {
 const st = ipState(S.cl.id, S.clIp);
 const list = st.done.slice().sort((a, b) => String(b.session_date).localeCompare(String(a.session_date)) || String(b.created_at).localeCompare(String(a.created_at)));
 const first = String(S.cl.name || '').trim().split(/\s+/)[0];
 let body;
 if (S.screen === 'compte') body = viewCompte();
+else if (S.screen === 'progres') body = viewClProgress();
 else if (S.screen === 'poids') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Suivi</span><h1>Mon poids</h1></div>${viewMyWeight()}</div>`;
 else if (S.screen === 'seances') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Historique</span><h1>Mes séances</h1><span class="sub">${list.length} séance${list.length > 1 ? 's' : ''} faite${list.length > 1 ? 's' : ''} avec Lucas</span></div>
-${list.length ? clWeeks(list).map((w, wi, all) => clWeekCard(all, wi, true) + w.xs.slice().reverse().map((x) => `<details class="card cl-sess" ${x.id === list[0].id ? 'open' : ''}><summary class="row between" style="gap:8px;cursor:pointer;list-style:none"><span class="col"><span class="t-15 t-strong">${esc(clSessTitle(x, st))}</span><span class="t-12 c-muted">${clCount(x)}</span></span><span class="c-muted cl-chev" aria-hidden="true">›</span></summary>${clSessTable(x)}</details>`).join('')).join('') : '<div class="card"><p class="empty" style="margin:0">Tes séances apparaîtront ici après chaque séance avec Lucas.</p></div>'}
+${list.length ? clWeeks(list).map((w, wi, all) => clWeekCard(all, wi, true) + w.xs.slice().reverse().map((x) => `<details class="card cl-sess" ${x.id === list[0].id ? 'open' : ''}><summary class="row between" style="gap:8px;cursor:pointer;list-style:none"><span class="col"><span class="t-15 t-strong">${esc(clSessTitle(x, st))}</span><span class="t-12 c-muted">${clCount(x)}</span></span><span class="c-muted cl-chev" aria-hidden="true">›</span></summary>${clSessTable(x)}${clFeel(x, false)}</details>`).join('')).join('') : '<div class="card"><p class="empty" style="margin:0">Tes séances apparaîtront ici après chaque séance avec Lucas.</p></div>'}
 </div>`;
 else {
 const last = list[0];
 body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Coaching en présentiel</span><h1>Salut ${esc(first)}</h1></div>
+${clPackAlert(st)}
+${pushCard(true)}
 ${clPackCard(st)}
 ${list.length ? clWeekCard(clWeeks(list), 0, true) : ''}
-${last ? `<div class="card"><div class="row between" style="gap:8px"><span class="col"><span class="kicker">Dernière séance</span><span class="t-15 t-strong">${esc(clSessTitle(last, st))}</span></span></div>${clSessTable(last)}${list.length > 1 ? `<button class="btn dark small" data-act="go" data-to="seances" style="align-self:flex-start">Voir toutes mes séances (${list.length})</button>` : ''}</div>` : '<div class="card"><p class="empty" style="margin:0">Ta première séance apparaîtra ici dès que Lucas l’aura enregistrée.</p></div>'}
+${last ? `<div class="card"><div class="row between" style="gap:8px"><span class="col"><span class="kicker">Dernière séance</span><span class="t-15 t-strong">${esc(clSessTitle(last, st))}</span></span></div>${clSessTable(last)}${clFeel(last, true)}${list.length > 1 ? `<button class="btn dark small" data-act="go" data-to="seances" style="align-self:flex-start">Voir toutes mes séances (${list.length})</button>` : ''}</div>` : '<div class="card"><p class="empty" style="margin:0">Ta première séance apparaîtra ici dès que Lucas l’aura enregistrée.</p></div>'}
 ${bwHome()}
 </div>`;
 }
-return body + nav([['accueil', 'Accueil', ICON.home], ['seances', 'Séances', ICON.lift], ['poids', 'Poids', ICON.prog]]);
+return body + nav([['accueil', 'Accueil', ICON.home], ['seances', 'Séances', ICON.lift], ['progres', 'Progrès', ICON.prog], ['poids', 'Poids', ICON.pulse]]);
 }
 /* ----- élève ----- */
 function viewStudent() {
@@ -1213,9 +1262,9 @@ const standalone = () => (window.matchMedia && window.matchMedia('(display-mode:
 const pushSupport = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function pushStatus() { if (!pushSupport()) return isIOS && !standalone() ? 'ios-install' : 'unsupported'; if (Notification.permission === 'denied') return 'denied'; return S.pushOn ? 'on' : 'off'; }
 const b64u = (s) => { const raw = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
-async function pushSave(sub) { const j = sub.toJSON(); await q(sb.from('push_subs').upsert({ ...(S.role === 'coach' ? { coach_id: S.user.id, student_id: null } : { student_id: S.me.id }), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' }), true).catch(() => null); }
+async function pushSave(sub) { const j = sub.toJSON(); await q(sb.from('push_subs').upsert({ ...(S.role === 'coach' ? { coach_id: S.user.id, student_id: null } : S.role === 'client' ? { client_id: S.cl.id, student_id: null } : { student_id: S.me.id }), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' }), true).catch(() => null); }
 async function pushCheck() {
-if (!pushSupport() || (S.role !== 'coach' && !S.me)) return;
+if (!pushSupport() || (S.role !== 'coach' && S.role !== 'client' && !S.me)) return;
 try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); S.pushOn = !!sub && Notification.permission === 'granted'; if (S.pushOn) await pushSave(sub); render(); } catch (e) { /* pas de push */ }
 }
 async function pushEnable(el) {
@@ -1236,14 +1285,15 @@ S.pushOn = false; render(); toast('Notifications désactivées');
 }
 function pushCard(home) {
 if (S.role === 'coach') return pushCardCoach();
-if (!S.me) return ''; const st = pushStatus();
-if (home && (st === 'on' || st === 'unsupported' || st === 'denied' || store.get('lac_push_hide_' + S.me.id))) return '';
+const isCl = S.role === 'client'; const pid = isCl ? S.cl && S.cl.id : S.me && S.me.id;
+if (!pid) return ''; const st = pushStatus();
+if (home && (st === 'on' || st === 'unsupported' || st === 'denied' || store.get('lac_push_hide_' + pid))) return '';
 const later = home ? '<button class="link-btn c-muted" data-act="push-later">Plus tard</button>' : '';
-if (st === 'on') return '<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">Programme prêt, messages de Lucas, rappels du dimanche.</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>';
+if (st === 'on') return `<div class="card row between" style="flex-direction:row;gap:10px"><span class="col"><span class="t-14 t-strong">🔔 Notifications activées</span><span class="t-13 c-muted">${isCl ? 'Séance disponible, fin de pack.' : 'Programme prêt, messages de Lucas, rappels du dimanche.'}</span></span><button class="btn dark small" data-act="push-off">Désactiver</button></div>`;
 if (st === 'ios-install') return `<div class="card push-card"><span class="t-14 t-strong">🔔 Reçois les notifications sur ton iPhone</span><span class="t-13" style="line-height:1.5">Sur iPhone, il faut d’abord installer l’appli : dans Safari, touche <strong>Partager</strong> (le carré avec la flèche ⬆️), puis <strong>« Sur l’écran d’accueil »</strong>. Ouvre ensuite l’appli depuis sa nouvelle icône et reviens ici.</span>${later}</div>`;
 if (st === 'denied') return '<div class="card"><span class="t-14 t-strong">🔕 Notifications bloquées</span><span class="t-13 c-muted">Pour les recevoir, autorise-les pour cette appli dans les réglages de ton téléphone.</span></div>';
 if (st === 'unsupported') return home ? '' : '<div class="card"><span class="t-14 t-strong">🔕 Notifications indisponibles</span><span class="t-13 c-muted">Ce navigateur ne gère pas les notifications. Sur Android, utilise Chrome ; sur iPhone, installe l’appli sur l’écran d’accueil.</span></div>';
-return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour les rappels du dimanche (séances, check-in, bilan photo).</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
+return `<div class="card push-card"><span class="t-14 t-strong">🔔 Active les notifications</span><span class="t-13 c-muted" style="line-height:1.5">${isCl ? 'Pour être prévenu dès que ta séance avec Lucas est disponible dans l’appli, et quand ton pack arrive à sa fin.' : 'Pour savoir quand ton programme est prêt, quand Lucas t’écrit, et pour les rappels du dimanche (séances, check-in, bilan photo).'}</span><div class="row" style="gap:10px;align-items:center"><button class="btn primary small" data-act="push-on">Activer les notifications</button>${later}</div></div>`;
 }
 function pushCardCoach() {
 const st = pushStatus();
@@ -1737,7 +1787,7 @@ return `<form class="card" data-form="myath" novalidate id="myath"><h2>📝 Ma f
 function viewCompte() {
 return `<div class="screen">${brand(false)}
 <div class="head"><span class="kicker">Mon compte</span><h1>${esc(S.role === 'coach' ? 'Lucas' : S.role === 'client' ? ((S.cl && S.cl.name) || '') : (S.me && (S.me.first_name || S.me.nickname)) || '')}</h1><span class="sub">${esc(S.user.email)}</span></div>
-${S.role === 'client' ? '' : pushCard(false)}
+${pushCard(false)}
 ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <form class="card" data-form="chpass" novalidate><h2>Changer mon mot de passe</h2>
 <label class="field">Nouveau mot de passe<input class="input" type="password" name="p1" autocomplete="new-password" minlength="8" required></label>
@@ -2816,7 +2866,7 @@ ${viewIpAccess(c)}
 ${viewIpWeight(c)}
 ${viewAthlete('ip', c.id, c.name)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
-${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) || ipEmployer(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
+${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) || ipEmployer(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.client_feel ? ` · <span class="c-lilac">ressenti client ${x.client_feel}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
 </div>`;
 }
 function viewIpSheet() {
@@ -3594,8 +3644,13 @@ async 'pick-stu'(el) { S.coach.stu = el.dataset.id; if (S.screen === 'eleves') l
 ...WR_ACT,
 'meas-sel'(el) { S.measSel = el.dataset.v; render(); },
 'push-on'(el) { pushEnable(el); },
+'cl-ex'(el) { S.clEx = el.dataset.k; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+async 'cl-feel'(el) {
+const id = el.dataset.id, v = Number(el.dataset.v); document.querySelectorAll(`[data-act="cl-feel"][data-id="${id}"]`).forEach((b) => { b.disabled = true; });
+try { await q(sb.rpc('set_ip_feel', { sid: id, v })); const x = S.clIp.sessions.find((y) => y.id === id); if (x) x.client_feel = v; toast('Merci, Lucas verra ton ressenti ✓'); render(); } catch (e) { document.querySelectorAll(`[data-act="cl-feel"][data-id="${id}"]`).forEach((b) => { b.disabled = false; }); }
+},
 'push-off'() { pushDisable(); },
-'push-later'() { store.set('lac_push_hide_' + S.me.id, 1); render(); },
+'push-later'() { store.set('lac_push_hide_' + (S.role === 'client' ? S.cl.id : S.me.id), 1); render(); },
 async 'sante-copy'() {
 const v = stepsUrl(); if (!v) return;
 try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch (e) { const i = document.getElementById('sante-url'); if (i) { i.select(); document.execCommand('copy'); toast('Lien copié ✓'); } }
