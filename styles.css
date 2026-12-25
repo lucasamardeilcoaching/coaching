@@ -518,3 +518,8 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .cl-sess .cl-chev{transition:transform .2s;font-size:20px}
 .cl-sess[open] .cl-chev{transform:rotate(90deg)}
 .cl-sess[open] summary{margin-bottom:10px}
+.cl-week{gap:12px}
+.cl-week .sd-stats small em,.cl-up em{font-style:normal;font-weight:700}
+.cl-week em.up,.cl-up em.up{color:#9BE3BC}
+.cl-week em.down{color:#FFB3B3}
+.cl-up{background:rgba(11,9,24,.45);border-radius:12px;padding:8px 12px;gap:8px}

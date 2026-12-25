@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '23 décembre · 21 h 30';
+const APP_VERSION = '25 décembre · 23 h 45';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -502,7 +502,52 @@ const kg = (v) => { const t = String(v == null ? '' : v).trim(); if (!t) return 
 return L.length ? `<div class="ip-tbl-wrap"><table class="ip-tbl"><thead><tr><th>Exercice</th><th>Séries</th><th>Reps</th><th>Charge</th></tr></thead><tbody>${L.map((l) => `<tr><td class="ip-ex">${esc(l.name)}</td><td>${esc(l.sets == null ? '—' : String(l.sets))}</td><td>${esc(l.reps || '—')}</td><td>${kg(l.load)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty" style="margin:0">Le détail de cette séance n’a pas été renseigné.</p>';
 }
 function clSessTitle(x, st) { return (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : 'Séance') + ' · ' + ipDay(x.session_date); }
-function clCount(x) { const L = (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name); const ex = x.exercises_count != null ? x.exercises_count : L.length; const se = x.sets_count != null ? x.sets_count : L.reduce((a, l) => a + (Number(l.sets) || 0), 0); return [ex ? `${ex} exercice${ex > 1 ? 's' : ''}` : '', se ? `${se} série${se > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
+function clCount(x) { const L = (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name); const ex = x.exercises_count != null ? x.exercises_count : L.length; const se = x.sets_count != null ? x.sets_count : L.reduce((a, l) => a + (Number(l.sets) || 0), 0); return [x.duration_min ? clDur(x.duration_min) : '', ex ? `${ex} exercice${ex > 1 ? 's' : ''}` : '', se ? `${se} série${se > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
+function clDur(m) { m = Math.round(Number(m) || 0); if (!m) return '—'; const h = Math.floor(m / 60), r = m % 60; return h ? `${h} h${r ? ' ' + pad2(r) : ''}` : `${r} min`; }
+/* calcul séries / reps / tonnage à partir d'une ligne saisie en texte libre */
+function clLineCalc(l) {
+const sets = Math.max(0, Math.round(Number(l.sets) || 0));
+const R = String(l.reps || ''); const Ld = String(l.load || '');
+if (!sets || /\d\s*(s|sec|min)\b|''|"/i.test(R)) return { sets, reps: 0, ton: 0, max: null };
+let rn = (R.match(/\d+/g) || []).map(Number).filter((n) => n > 0 && n < 200);
+let reps;
+if (rn.length === sets) reps = rn; else if (rn.length === 1) reps = Array(sets).fill(rn[0]); else if (rn.length === 2 && /^\s*\d+\s*-\s*\d+\s*$/.test(R)) reps = Array(sets).fill(Math.round((rn[0] + rn[1]) / 2)); else if (rn.length > sets) reps = rn; else if (rn.length) reps = rn.concat(Array(sets - rn.length).fill(rn[rn.length - 1])); else reps = [];
+const side = /c[oô]t[ée]/i.test(Ld) ? 2 : 1;
+const ln = (Ld.replace(/→/g, '/').match(/-?\d+(?:[.,]\d+)?/g) || []).map((v) => Number(v.replace(',', '.')));
+const loadAt = (i) => (ln.length ? ln[Math.min(i, ln.length - 1)] : 0);
+let ton = 0; reps.forEach((r, i) => { const w = loadAt(Math.min(i, sets - 1)); if (w > 0) ton += r * w * side; });
+const pos = ln.filter((v) => v > 0); return { sets, reps: reps.reduce((a, b) => a + b, 0), ton, max: pos.length ? Math.max(...pos) : null };
+}
+function clMonday(iso) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return isoDay(d); }
+function clWeekAgg(xs) {
+const A = { n: xs.length, dur: 0, sets: 0, reps: 0, ton: 0, best: {} };
+xs.forEach((x) => { A.dur += Number(x.duration_min) || 0; (Array.isArray(x.lines) ? x.lines : []).filter((l) => l && l.name).forEach((l) => { const c = clLineCalc(l); A.sets += c.sets; A.reps += c.reps; A.ton += c.ton; const k = norm(l.name); if (c.max != null && (!A.best[k] || c.max > A.best[k].v)) A.best[k] = { v: c.max, name: l.name }; }); });
+return A;
+}
+function clWeeks(list) { const W = {}; list.forEach((x) => { const k = clMonday(x.session_date); (W[k] = W[k] || []).push(x); }); return Object.keys(W).sort().reverse().map((k) => ({ mon: k, xs: W[k].sort((a, b) => String(a.session_date).localeCompare(String(b.session_date))) })); }
+function clWeekCard(weeks, i, full) {
+const w = weeks[i]; const A = clWeekAgg(w.xs); const cur = w.mon === clMonday(isoDay(new Date()));
+const pm = new Date(w.mon + 'T12:00:00'); pm.setDate(pm.getDate() - 7); const pw = !cur && weeks[i + 1] && weeks[i + 1].mon === isoDay(pm) ? weeks[i + 1] : null; const P = pw ? clWeekAgg(pw.xs) : null;
+const end = new Date(w.mon + 'T12:00:00'); end.setDate(end.getDate() + 6);
+const bwIn = (m) => { const e = new Date(m + 'T12:00:00'); e.setDate(e.getDate() + 6); const r = (S.bw || []).filter((b) => b.day >= m && b.day <= isoDay(e)); return r.length ? r.reduce((a, b) => a + Number(b.weight), 0) / r.length : null; };
+const bw = bwIn(w.mon); const pbw = pw ? bwIn(pw.mon) : null;
+const dl = (v, unit, dec) => (v == null || Math.abs(v) < (dec ? 0.05 : 0.5) ? '' : `<small><em class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${dec ? fmt(v, 1) : fmt(Math.round(v), 0)}${unit}</em></small>`);
+const stat = (l, v, d) => `<div><span>${l}</span><strong>${v}</strong>${d || ''}</div>`;
+const before = weeks.slice(i + 1); const prevBest = (k) => { for (const pw2 of before) { const b = clWeekAgg(pw2.xs).best[k]; if (b) return b.v; } return null; };
+const ups = full ? Object.entries(A.best).map(([k, b]) => ({ b, pv: prevBest(k) })).filter((x) => x.pv != null && x.b.v > x.pv).slice(0, 4) : [];
+return `<div class="card cl-week"><span class="kicker">${cur ? 'Ma semaine en cours' : 'Récap de la semaine'}</span><h2 style="margin:0">Semaine du ${dateFr(w.mon + 'T12:00:00', { day: '2-digit', month: '2-digit' })} au ${dateFr(isoDay(end) + 'T12:00:00', { day: '2-digit', month: '2-digit' })}</h2>
+<div class="sd-stats">
+${stat('Séances', A.n, P ? dl(A.n - P.n, '') : '')}
+${stat('Durée', A.dur ? clDur(A.dur) : '—')}
+${stat('Séries', A.sets || '—', P && A.sets && P.sets ? dl(A.sets - P.sets, '') : '')}
+${stat('Reps', A.reps ? fmt(A.reps, 0) : '—', P && A.reps && P.reps ? dl(A.reps - P.reps, '') : '')}
+${stat('Tonnage', A.ton ? fmt(Math.round(A.ton), 0) + ' kg' : '—', P && P.ton && A.ton ? dl((A.ton - P.ton) / P.ton * 100, ' %') : '')}
+${bw != null ? stat('Poids moy.', fmt(bw, 1) + ' kg', pbw != null ? dl(bw - pbw, ' kg', true) : '') : ''}
+</div>
+${ups.length ? `<div class="col" style="gap:6px"><span class="t-13 t-strong">📈 Tes progrès</span>${ups.map((x) => `<div class="row between cl-up"><span class="t-14">${esc(x.b.name)}</span><span class="t-13"><span class="c-muted">${fmt(x.pv)} →</span> <strong>${fmt(x.b.v)} kg</strong> <em class="up">↑</em></span></div>`).join('')}</div>` : ''}
+${P ? `<span class="t-12 c-muted">Comparé à la semaine du ${dateFr(pw.mon + 'T12:00:00', { day: '2-digit', month: '2-digit' })}</span>` : ''}
+</div>`;
+}
 function clPackCard(st) {
 const c = S.cl;
 if (c.billing === 'pack' && st.pack) {
@@ -519,12 +564,13 @@ let body;
 if (S.screen === 'compte') body = viewCompte();
 else if (S.screen === 'poids') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Suivi</span><h1>Mon poids</h1></div>${viewMyWeight()}</div>`;
 else if (S.screen === 'seances') body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Historique</span><h1>Mes séances</h1><span class="sub">${list.length} séance${list.length > 1 ? 's' : ''} faite${list.length > 1 ? 's' : ''} avec Lucas</span></div>
-${list.length ? list.map((x, i) => `<details class="card cl-sess" ${i === 0 ? 'open' : ''}><summary class="row between" style="gap:8px;cursor:pointer;list-style:none"><span class="col"><span class="t-15 t-strong">${esc(clSessTitle(x, st))}</span><span class="t-12 c-muted">${clCount(x)}</span></span><span class="c-muted cl-chev" aria-hidden="true">›</span></summary>${clSessTable(x)}</details>`).join('') : '<div class="card"><p class="empty" style="margin:0">Tes séances apparaîtront ici après chaque séance avec Lucas.</p></div>'}
+${list.length ? clWeeks(list).map((w, wi, all) => clWeekCard(all, wi, true) + w.xs.slice().reverse().map((x) => `<details class="card cl-sess" ${x.id === list[0].id ? 'open' : ''}><summary class="row between" style="gap:8px;cursor:pointer;list-style:none"><span class="col"><span class="t-15 t-strong">${esc(clSessTitle(x, st))}</span><span class="t-12 c-muted">${clCount(x)}</span></span><span class="c-muted cl-chev" aria-hidden="true">›</span></summary>${clSessTable(x)}</details>`).join('')).join('') : '<div class="card"><p class="empty" style="margin:0">Tes séances apparaîtront ici après chaque séance avec Lucas.</p></div>'}
 </div>`;
 else {
 const last = list[0];
 body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Coaching en présentiel</span><h1>Salut ${esc(first)}</h1></div>
 ${clPackCard(st)}
+${list.length ? clWeekCard(clWeeks(list), 0, true) : ''}
 ${last ? `<div class="card"><div class="row between" style="gap:8px"><span class="col"><span class="kicker">Dernière séance</span><span class="t-15 t-strong">${esc(clSessTitle(last, st))}</span></span></div>${clSessTable(last)}${list.length > 1 ? `<button class="btn dark small" data-act="go" data-to="seances" style="align-self:flex-start">Voir toutes mes séances (${list.length})</button>` : ''}</div>` : '<div class="card"><p class="empty" style="margin:0">Ta première séance apparaîtra ici dès que Lucas l’aura enregistrée.</p></div>'}
 ${bwHome()}
 </div>`;
