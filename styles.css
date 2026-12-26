@@ -542,3 +542,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .ed-selbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:14px;background:rgba(184,166,255,.1);border:1px solid rgba(184,166,255,.35);margin-bottom:8px}
 .ed-week.sel{border-color:var(--lilac);background:rgba(184,166,255,.16);box-shadow:inset 0 0 0 1px var(--lilac)}
 .ed-sel-del{background:rgba(255,107,107,.16);color:#FFB3B3;border:1px solid rgba(255,107,107,.4)}
+.coach-av{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:none;border:1.5px solid rgba(184,166,255,.55);box-shadow:0 0 0 3px rgba(184,166,255,.12)}

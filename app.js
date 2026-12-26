@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 23 h 15';
+const APP_VERSION = '26 décembre · 23 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -863,7 +863,7 @@ i.onerror = () => { if (src !== 'recap-bg.jpg') { const j = new Image(); j.onloa
 i.src = src;
 });
 }
-async function loadRecapBgSetting() { try { const { data } = await sb.from('coach_settings').select('recap_bg_url,recap_bg_path').limit(1).maybeSingle(); S.recapBg = data || null; } catch (e) { S.recapBg = null; } }
+async function loadRecapBgSetting() { try { const { data } = await sb.from('coach_settings').select('recap_bg_url,recap_bg_path,avatar_url,avatar_path').limit(1).maybeSingle(); S.recapBg = data || null; } catch (e) { S.recapBg = null; } }
 function viewRecapBgCard() {
 const custom = S.recapBg && S.recapBg.recap_bg_url;
 return `<div class="card"><h2>📸 Photo du récap de séance</h2>
@@ -873,6 +873,32 @@ return `<div class="card"><h2>📸 Photo du récap de séance</h2>
 <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn primary small" style="cursor:pointer">Changer la photo<input type="file" accept="image/*" data-bg-file hidden></label>${custom ? '<button class="btn dark small" data-act="bg-reset">Remettre la photo d’origine</button>' : ''}</div>
 </div>`;
 }
+function viewAvatarCard() {
+const u = S.recapBg && S.recapBg.avatar_url;
+return `<div class="card"><h2>🧑 Ma photo de profil</h2>
+<span class="t-13 c-muted">Elle s’affiche en haut de la conversation quand tes élèves t’écrivent dans Messages.</span>
+<div class="row" style="gap:14px;align-items:center">${u ? `<img class="coach-av" src="${esc(u)}" alt="Ta photo de profil" style="width:72px;height:72px">` : '<span class="num-badge" style="width:72px;height:72px;border-radius:36px;color:#B8A6FF;font-size:22px">LA</span>'}<label class="btn primary small" style="cursor:pointer">${u ? 'Changer la photo' : 'Choisir une photo'}<input type="file" accept="image/*" data-av-file hidden></label></div>
+<span class="t-12 c-muted">La photo est recadrée en carré au centre, puis affichée en rond.</span></div>`;
+}
+async function uploadAvatar(file) {
+if (!file || !/^image\//.test(file.type)) { toast('Choisis une image.', true); return; }
+toast('Envoi de la photo…');
+try {
+const bmp = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u; });
+const side = Math.min(bmp.width, bmp.height); const c = document.createElement('canvas'); c.width = c.height = 320;
+c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 320, 320);
+const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+const uid = S.user.id; const path = `${uid}/avatar-${Date.now()}.jpg`;
+const up = await sb.storage.from('branding').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (up.error) throw up.error;
+const url = sb.storage.from('branding').getPublicUrl(path).data.publicUrl;
+const old = S.recapBg && S.recapBg.avatar_path;
+await q(sb.from('coach_settings').upsert({ coach_id: uid, avatar_url: url, avatar_path: path, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' }));
+S.recapBg = { ...(S.recapBg || {}), avatar_url: url, avatar_path: path };
+if (old && old !== path) sb.storage.from('branding').remove([old]).catch(() => null);
+toast('Photo de profil enregistrée ✓'); render();
+} catch (e) { console.error(e); toast('Impossible d’envoyer la photo, réessaie.', true); }
+}
+document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-av-file]') && t.files && t.files[0]) { uploadAvatar(t.files[0]); t.value = ''; } });
 async function uploadRecapBg(file) {
 if (!file || !/^image\//.test(file.type)) { toast('Choisis une image.', true); return; }
 toast('Envoi de la photo…');
@@ -886,7 +912,7 @@ const up = await sb.storage.from('branding').upload(path, blob, { contentType: '
 const url = sb.storage.from('branding').getPublicUrl(path).data.publicUrl;
 const old = S.recapBg && S.recapBg.recap_bg_path;
 await q(sb.from('coach_settings').upsert({ coach_id: uid, recap_bg_url: url, recap_bg_path: path, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' }));
-S.recapBg = { recap_bg_url: url, recap_bg_path: path }; recapBgImg = null;
+S.recapBg = { ...(S.recapBg || {}), recap_bg_url: url, recap_bg_path: path }; recapBgImg = null;
 if (old && old !== path) sb.storage.from('branding').remove([old]).catch(() => null);
 toast('Nouvelle photo du récap enregistrée ✓'); render();
 } catch (e) { console.error(e); toast('Impossible d’envoyer la photo, réessaie.', true); }
@@ -1768,7 +1794,7 @@ ${rows.length ? `<div class="card" style="gap:0">${rows.map((r) => `<div class="
 function viewMessages() {
 store.set('lac_seen_' + S.me.id, new Date().toISOString());
 return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
-<div class="row" style="padding:4px 4px 10px;border-bottom:1px solid var(--line)"><span class="num-badge" style="width:40px;height:40px;border-radius:20px;color:#B8A6FF">LA</span><span class="col"><span class="t-15 t-strong">Lucas Amardeil</span><span class="t-12 c-muted">Ton coach · répond sous 24 h en semaine</span></span></div>
+<div class="row" style="padding:4px 4px 10px;border-bottom:1px solid var(--line)">${S.recapBg && S.recapBg.avatar_url ? `<img class="coach-av" src="${esc(S.recapBg.avatar_url)}" alt="Lucas Amardeil" width="44" height="44">` : '<span class="num-badge" style="width:44px;height:44px;border-radius:22px;color:#B8A6FF">LA</span>'}<span class="col"><span class="t-15 t-strong">Lucas Amardeil</span><span class="t-12 c-muted">Ton coach · répond sous 24 h en semaine</span></span></div>
 <div class="chat">${S.messages.length ? S.messages.map((m) => `<div class="bubble-wrap ${m.author === 'student' ? 'me' : 'them'} ${m.author === 'auto' ? 'auto' : ''}"><span class="bubble-meta">${m.author === 'auto' ? 'Réponse automatique · ' : ''}${dateFr(m.created_at, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${timeFr(m.created_at)}</span><span class="bubble">${esc(m.body)}</span></div>`).join('') : '<p class="empty">Pose ta question, signale une douleur ou raconte ta séance : Lucas te répond ici.</p>'}<span id="chat-end"></span></div>
 </div>
 <form class="composer" data-form="msg"><label class="sr-only" for="msg-in">Écrire un message</label><input id="msg-in" class="input" name="body" autocomplete="off" placeholder="Écris à ton coach…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
@@ -1803,7 +1829,7 @@ ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <div class="err" id="cp-err" role="alert"></div>
 <button class="btn primary" type="submit">Enregistrer</button>
 </form>
-${S.role === 'coach' ? viewRecapBgCard() : ''}
+${S.role === 'coach' ? viewAvatarCard() + viewRecapBgCard() : ''}
 ${S.role === 'coach' ? `<div class="card"><h2>Progression des charges</h2><p class="empty" style="margin:0">Dans l’éditeur, la charge proposée augmente de ce pas quand l’élève a fait le haut de la fourchette sur toutes ses séries, sans échec et sans dépasser l’effort prévu. Sinon, elle reste identique.</p><label class="field">Pas de progression<select class="input" data-step="1">${[1, 1.25, 2, 2.5, 5].map((v) => `<option value="${v}" ${Number(S.coach.me && S.coach.me.load_step) === v ? 'selected' : ''}>${fmt(v)} kg</option>`).join('')}</select></label></div>` : ''}
 <p class="t-12 c-muted" style="text-align:center;margin:0">Version de l’app : ${APP_VERSION}</p>
 <div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
@@ -3734,7 +3760,7 @@ async 'bg-reset'() {
 const old = S.recapBg && S.recapBg.recap_bg_path;
 try { await q(sb.from('coach_settings').upsert({ coach_id: S.user.id, recap_bg_url: null, recap_bg_path: null, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' })); } catch (e) { return; }
 if (old) sb.storage.from('branding').remove([old]).catch(() => null);
-S.recapBg = null; recapBgImg = null; toast('Photo d’origine remise ✓'); render();
+S.recapBg = S.recapBg ? { ...S.recapBg, recap_bg_url: null, recap_bg_path: null } : null; recapBgImg = null; toast('Photo d’origine remise ✓'); render();
 },
 'onb-next'() { S.onb = Math.min(3, (S.onb || 0) + 1); render(); },
 'onb-prev'() { S.onb = Math.max(0, (S.onb || 0) - 1); render(); },
