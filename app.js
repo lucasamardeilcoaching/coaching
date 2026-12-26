@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 20 h 30';
+const APP_VERSION = '26 décembre · 22 h 55';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -3175,28 +3175,39 @@ return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wra
 }
 function valData(months) {
 const C = S.coach; const I = C.ip || { clients: [], sessions: [], packs: [] }; const k7 = (d) => String(d || '').slice(0, 7);
+const unit = (c, x) => { if (!c || ipEmployer(c)) return null; const pk = x.pack_id ? I.packs.find((p) => p.id === x.pack_id) : (c.billing === 'pack' ? ipState(c.id).pack : null); if (pk) return pk.sessions_total ? (num(pk.price) || 0) / pk.sessions_total : 0; return ipPerSess(c) ? ipPrice(c, x) : 0; };
 return months.map((m) => {
-const ses = I.sessions.filter((x) => x.status === 'done' && k7(x.session_date) === k7(m)).map((x) => { const c = I.clients.find((y) => y.id === x.client_id); if (!c || ipEmployer(c)) return null; if (x.pack_id) { const pk = I.packs.find((p) => p.id === x.pack_id); return pk && pk.sessions_total ? (num(pk.price) || 0) / pk.sessions_total : 0; } return ipPerSess(c) ? ipPrice(c, x) : 0; }).filter((v) => v != null);
-const pres = ses.reduce((a, v) => a + v, 0); const dist = C.pay.pays.filter((p) => k7(p.month) === k7(m) && p.status !== 'Annulé').reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
-return { m, pres, dist, n: ses.length, tot: pres + dist };
+const det = {}; let pres = 0, plan = 0, n = 0, np = 0;
+I.sessions.filter((x) => k7(x.session_date) === k7(m) && (x.status === 'done' || x.status === 'planned')).forEach((x) => {
+const c = I.clients.find((y) => y.id === x.client_id); const v = unit(c, x); if (v == null) return;
+const d = det[c.id] = det[c.id] || { name: c.name, n: 0, np: 0, v: 0, vp: 0, u: v };
+if (x.status === 'done') { d.n++; d.v += v; pres += v; n++; } else { d.np++; d.vp += v; plan += v; np++; }
+});
+const pays = C.pay.pays.filter((p) => k7(p.month) === k7(m) && p.status !== 'Annulé');
+const dist = pays.reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
+const dd = {}; pays.forEach((p) => { const st = (C.students || []).find((x) => x.id === p.student_id); const nm = st ? (st.nickname || st.first_name || 'Élève') : 'Élève'; dd[nm] = (dd[nm] || 0) + (num(p.amount_eur) || 0); });
+return { m, pres, dist, plan, n, np, tot: pres + dist, det: Object.values(det), dd };
 });
 }
 function valChart() {
 const C = S.coach; const sel = C.payMonth || curMonth(); const small = window.innerWidth < 640; const N = small ? 6 : 12; const fs = small ? 17 : 11; const k7 = (d) => String(d || '').slice(0, 7);
-const months = [...Array(N)].map((_, i) => addMonth(curMonth(), -(N - 1) + i)); const data = valData(months);
-const max = Math.max(50, ...data.map((d) => d.tot)); const step = max > 1000 ? 500 : max > 400 ? 100 : 50; const top = Math.ceil(max / step) * step;
+const months = [...Array(N)].map((_, i) => addMonth(curMonth(), -(N - 1) + i)); const data = valData(months); const isCur = (m) => k7(m) === k7(curMonth());
+const max = Math.max(50, ...data.map((d) => d.tot + (isCur(d.m) ? d.plan : 0))); const step = max > 1000 ? 500 : max > 400 ? 100 : 50; const top = Math.ceil(max / step) * step;
 const W = 760, H = 260, L = 44, R = 8, T = 22, B = 30; const cw = (W - L - R) / N; const bw = Math.min(38, cw * 0.62); const y = (v) => T + (H - T - B) * (1 - v / top);
 const grid = [...Array(Math.floor(top / step) + 1)].map((_, i) => { const v = i * step; return `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,${v ? .07 : .18})"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="rgba(255,255,255,.45)">${fmt(v)}</text>`; }).join('');
-const pts = data.map((d, i) => ({ x: L + i * cw + cw / 2, y: y(d.tot), d })).filter((p) => p.d.tot > 0);
-const bars = data.map((d, i) => { const x = L + i * cw + (cw - bw) / 2; const cur = k7(d.m) === k7(sel);
-return `<g data-act="pay-month-set" data-m="${d.m}" style="cursor:pointer"><rect x="${L + i * cw}" y="${T}" width="${cw}" height="${H - T - B}" fill="${cur ? 'rgba(184,166,255,.08)' : 'transparent'}"/>${d.dist ? `<rect x="${x}" y="${y(d.dist)}" width="${bw}" height="${y(0) - y(d.dist)}" rx="3" fill="#B8A6FF"/>` : ''}${d.pres ? `<rect x="${x}" y="${y(d.dist + d.pres)}" width="${bw}" height="${y(0) - y(d.pres)}" rx="3" fill="#6FD3A0"/>` : ''}${d.tot ? `<text x="${x + bw / 2}" y="${y(d.tot) - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff">${fmt(Math.round(d.tot))}</text>` : ''}<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="${fs}" fill="${cur ? '#B8A6FF' : 'rgba(255,255,255,.55)'}" font-weight="${cur ? 700 : 400}">${monthShort(d.m)}</text></g>`; }).join('');
-const trend = pts.length > 1 ? `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y - 18}`).join(' ')}" fill="none" stroke="#F5C26B" stroke-width="2" stroke-dasharray="4 4" opacity=".8"/>` : '';
+const bars = data.map((d, i) => { const x = L + i * cw + (cw - bw) / 2; const cur = k7(d.m) === k7(sel); const pl = isCur(d.m) ? d.plan : 0; const topv = d.tot + pl;
+return `<g data-act="pay-month-set" data-m="${d.m}" style="cursor:pointer"><rect x="${L + i * cw}" y="${T}" width="${cw}" height="${H - T - B}" fill="${cur ? 'rgba(184,166,255,.08)' : 'transparent'}"/>${d.dist ? `<rect x="${x}" y="${y(d.dist)}" width="${bw}" height="${y(0) - y(d.dist)}" rx="3" fill="#B8A6FF"/>` : ''}${d.pres ? `<rect x="${x}" y="${y(d.dist + d.pres)}" width="${bw}" height="${y(0) - y(d.pres)}" rx="3" fill="#6FD3A0"/>` : ''}${pl ? `<rect x="${x + 1}" y="${y(topv) + 1}" width="${bw - 2}" height="${y(0) - y(pl) - 2}" rx="3" fill="rgba(111,211,160,.18)" stroke="#6FD3A0" stroke-dasharray="4 3"/>` : ''}${topv ? `<text x="${x + bw / 2}" y="${y(topv) - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff">${fmt(Math.round(d.tot))}${pl ? `<tspan fill="#6FD3A0" font-weight="400"> +${fmt(Math.round(pl))}</tspan>` : ''}</text>` : ''}<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="${fs}" fill="${cur ? '#B8A6FF' : 'rgba(255,255,255,.55)'}" font-weight="${cur ? 700 : 400}">${monthShort(d.m)}</text></g>`; }).join('');
 const cur = data.find((d) => k7(d.m) === k7(sel)) || valData([sel])[0]; const prev = valData([addMonth(sel, -1)])[0];
-const ev = prev.tot > 0 ? Math.round((cur.tot - prev.tot) / prev.tot * 100) : null; const monthName = new Date(sel + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h2>📈 Valeur réalisée par mois</h2><span class="t-13 c-muted">Séances faites + suivis à distance</span></div>
-<div class="sd-stats"><div><span>${esc(monthName)}</span><strong>${eur(Math.round(cur.tot))}</strong>${ev != null ? `<small class="${ev >= 0 ? 'c-green' : 'c-red'}">${ev >= 0 ? '+' : ''}${ev} % vs mois d’avant</small>` : ''}</div><div><span>Présentiel</span><strong>${eur(Math.round(cur.pres))}</strong><small class="c-muted">${cur.n} séance${cur.n > 1 ? 's' : ''}</small></div><div><span>Distanciel</span><strong>${eur(Math.round(cur.dist))}</strong></div></div>
+const mName = (m) => new Date(m + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'long' }); const live = isCur(sel);
+const proj = cur.tot + (live ? cur.plan : 0); const ev = prev.tot > 0 ? Math.round((proj - prev.tot) / prev.tot * 100) : null;
+const cmp = ev == null ? '' : `<small class="${ev >= 0 ? 'c-green' : 'c-red'}">${live && cur.plan ? 'Avec les séances prévues : ' : ''}${ev >= 0 ? '+' : ''}${ev} % vs ${mName(prev.m)} (${eur(Math.round(prev.tot))})</small>`;
+const rows = cur.det.map((d) => `<div class="row between val-row"><span class="t-14">${esc(d.name)} <span class="c-muted">· ${d.n} séance${d.n > 1 ? 's' : ''} × ${eur(d.u)}${d.np && live ? ` <span class="c-green">+ ${d.np} prévue${d.np > 1 ? 's' : ''}</span>` : ''}</span></span><strong class="t-14">${eur(Math.round(d.v))}</strong></div>`).join('')
++ Object.entries(cur.dd).map(([nm, v]) => `<div class="row between val-row"><span class="t-14">${esc(nm)} <span class="c-muted">· suivi à distance</span></span><strong class="t-14">${eur(Math.round(v))}</strong></div>`).join('');
+return `<div class="card"><div class="col" style="gap:2px"><h2 style="margin:0">📈 Valeur réalisée par mois</h2><span class="t-13 c-muted" style="line-height:1.45">Ce que ton travail du mois a rapporté : chaque séance faite compte le mois où elle a eu lieu, même si elle a été payée un autre mois (un pack payé d’avance est réparti sur ses séances). L’argent réellement reçu est dans « Encaissé par mois » plus bas.</span></div>
+<div class="sd-stats"><div><span>${esc(mName(sel))}${live ? ' · en cours' : ''}</span><strong>${eur(Math.round(cur.tot))}</strong>${live && cur.plan ? `<small class="c-muted">+ ${eur(Math.round(cur.plan))} prévus → ${eur(Math.round(proj))}</small>` : ''}${cmp}</div><div><span>Présentiel</span><strong>${eur(Math.round(cur.pres))}</strong><small class="c-muted">${cur.n} séance${cur.n > 1 ? 's' : ''} faite${cur.n > 1 ? 's' : ''}</small></div><div><span>Distanciel</span><strong>${eur(Math.round(cur.dist))}</strong></div></div>
 <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Valeur réalisée par mois">${grid}${bars}</svg>
-<div class="row" style="gap:16px;flex-wrap:wrap"><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#6FD3A0;margin-right:6px"></span>Présentiel</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B8A6FF;margin-right:6px"></span>Distanciel</span><span class="t-12 c-muted">Pack = prix ÷ nb de séances · KeepCool non compté</span></div></div>`;
+<div class="row" style="gap:16px;flex-wrap:wrap"><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#6FD3A0;margin-right:6px"></span>Présentiel</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B8A6FF;margin-right:6px"></span>Distanciel</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;border:1px dashed #6FD3A0;margin-right:6px"></span>Prévu ce mois-ci</span><span class="t-12 c-muted">Touche un mois pour son détail · KeepCool non compté</span></div>
+${rows ? `<div class="col" style="gap:6px"><span class="t-13 t-strong">Détail de ${esc(mName(sel))}</span>${rows}</div>` : ''}</div>`;
 }
 function viewIpPayCard(r) {
 const st = r.left > 0.005 ? (r.got > 0 ? 'part' : 'due') : 'ok';

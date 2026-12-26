@@ -536,3 +536,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .cl-ex.on{border-color:#B8A6FF;background:rgba(184,166,255,.14)}
 .cl-ex em.up{font-style:normal;font-weight:700;color:#9BE3BC}
 .cl-next{gap:4px;border:1px solid rgba(155,227,188,.35);background:linear-gradient(135deg,rgba(155,227,188,.12),rgba(184,166,255,.06))}
+.val-row{background:rgba(11,9,24,.4);border-radius:10px;padding:8px 12px;gap:10px}
