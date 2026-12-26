@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 0 h 30';
+const APP_VERSION = '26 décembre · 20 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -492,7 +492,7 @@ return `<nav class="nav" style="--cols:${items.length}" aria-label="Navigation">
 async function loadClient() {
 const d = await q(sb.rpc('my_ip_client'), true).catch(() => null);
 if (!d || !d.id) return;
-S.role = 'client'; S.cl = d; S.clIp = { clients: [d], packs: (d.packs || []).map((x) => ({ ...x, client_id: d.id })), sessions: (d.sessions || []).map((x) => ({ ...x, client_id: d.id })) };
+S.role = 'client'; S.cl = d; S.clNext = d.next || []; S.clIp = { clients: [d], packs: (d.packs || []).map((x) => ({ ...x, client_id: d.id })), sessions: (d.sessions || []).map((x) => ({ ...x, client_id: d.id })) };
 S.bw = (await q(sb.from('ip_bodyweights').select('day,weight').eq('client_id', d.id).order('day'), true).catch(() => [])) || [];
 if (!['accueil', 'seances', 'progres', 'poids', 'compte'].includes(S.screen)) S.screen = 'accueil';
 }
@@ -562,6 +562,12 @@ const recent = (Date.now() - new Date(x.session_date + 'T12:00:00').getTime()) <
 if (!recent && !big) return '';
 return `<div class="cl-feel"><span class="t-14 t-strong">Comment tu t’es senti ?</span><span class="t-12 c-muted">1 = très facile · 10 = à fond</span><div class="cl-feel-row">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => `<button class="cl-feel-b" data-act="cl-feel" data-id="${x.id}" data-v="${v}">${v}</button>`).join('')}</div></div>`;
 }
+function clNextCard() {
+const n = (S.clNext || [])[0]; if (!n) return '';
+const today = isoDay(new Date()); const tm = new Date(); tm.setDate(tm.getDate() + 1);
+const when = n.session_date === today ? 'Aujourd’hui' : n.session_date === isoDay(tm) ? 'Demain' : new Date(n.session_date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: '2-digit' }).replace(/^./, (c) => c.toUpperCase());
+return `<div class="card cl-next"><span class="kicker">📅 Prochain rendez-vous</span><span class="t-17 t-strong">${esc(when)}${n.start_time ? ' · ' + ipTime(n.start_time) : ''}</span>${n.place ? `<span class="t-14 c-muted">📍 ${esc(n.place)}</span>` : ''}${S.clNext.length > 1 ? `<span class="t-12 c-muted">Puis ${S.clNext.slice(1, 3).map((x) => new Date(x.session_date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + (x.start_time ? ' ' + ipTime(x.start_time) : '')).join(', ')}</span>` : ''}</div>`;
+}
 function clPackAlert(st) {
 if (S.cl.billing !== 'pack' || !st.pack || st.left > 2 || st.left < 1) return '';
 return `<div class="card cl-alert"><span class="t-15 t-strong">⏳ Plus que ${st.left} séance${st.left > 1 ? 's' : ''} sur ton pack</span><span class="t-13" style="line-height:1.5">Pense à le renouveler avec Lucas pour continuer sur ta lancée 💪</span></div>`;
@@ -616,6 +622,7 @@ ${list.length ? clWeeks(list).map((w, wi, all) => clWeekCard(all, wi, true) + w.
 else {
 const last = list[0];
 body = `<div class="screen">${brand(true)}<div class="head"><span class="kicker">Coaching en présentiel</span><h1>Salut ${esc(first)}</h1></div>
+${clNextCard()}
 ${clPackAlert(st)}
 ${pushCard(true)}
 ${clPackCard(st)}
@@ -884,6 +891,7 @@ if (old && old !== path) sb.storage.from('branding').remove([old]).catch(() => n
 toast('Nouvelle photo du récap enregistrée ✓'); render();
 } catch (e) { console.error(e); toast('Impossible d’envoyer la photo, réessaie.', true); }
 }
+document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'ipf-status' && S.coach && S.coach.ipForm) { ipReadForm(); render(); } });
 document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-bg-file]') && t.files && t.files[0]) { uploadRecapBg(t.files[0]); t.value = ''; } });
 async function drawRecap(fmt) { return (fmt || S.recapFmt) === 'band' ? drawRecapBand() : drawRecapCard(); }
 function drawLAMark(x, lx, ly, L) {
@@ -2819,6 +2827,7 @@ const last = done.slice().sort((a, b) => String(b.session_date).localeCompare(St
 const next = sess.filter((x) => x.status === 'planned' && x.session_date >= isoDay(new Date())).sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)))[0] || null;
 return { packs, sess, done, pack, used, left: pack ? Math.max(0, pack.sessions_total - used) : 0, num, last, next };
 }
+const ipTime = (t) => { if (!t) return ''; const [h, m] = String(t).split(':').map(Number); return `${h} h${m ? ' ' + pad2(m) : ''}`; };
 const ipDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const ipPerSess = (c) => !!c && c.billing === 'session';
 const ipEmployer = (c) => !!c && c.billing === 'keepcool';
@@ -2866,7 +2875,7 @@ ${viewIpAccess(c)}
 ${viewIpWeight(c)}
 ${viewAthlete('ip', c.id, c.name)}
 <div class="card" style="gap:0"><h2 style="margin-bottom:6px">Séances</h2>
-${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) || ipEmployer(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${cnt(x) || 'Détail non renseigné'}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.client_feel ? ` · <span class="c-lilac">ressenti client ${x.client_feel}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
+${list.length ? list.map((x, i) => `${ipPerSess(c) && x.status === 'done' ? `<div class="row" style="gap:8px;align-items:center;${i ? 'border-top:1px solid var(--line)' : ''}">` : ''}<button class="list-row tap sd-row" data-act="ip-sess-open" data-id="${x.id}" style="${i || (ipPerSess(c) && x.status === 'done') ? '' : 'border-top:none'}${ipPerSess(c) && x.status === 'done' ? ';border-top:none;flex:1' : ''}"><span class="col grow"><span class="t-14 t-strong">${x.status === 'planned' ? 'Séance prévue' : (st.num[x.id] ? `Séance ${st.num[x.id].n} / ${st.num[x.id].of}` : (ipPerSess(c) || ipEmployer(c) ? 'Séance' : 'Séance hors pack'))} · ${ipDay(x.session_date)}</span><span class="t-12 c-muted">${x.status === 'planned' ? ([ipTime(x.start_time), x.place].filter(Boolean).map(esc).join(' · ') || 'Heure à définir') : (cnt(x) || 'Détail non renseigné')}${x.difficulty ? ` · <span class="c-lilac">difficulté ${x.difficulty}/10</span>` : ''}${x.client_feel ? ` · <span class="c-lilac">ressenti client ${x.client_feel}/10</span>` : ''}${x.notes ? ' · ' + esc(x.notes.slice(0, 80)) : ''}</span></span><span class="tag ${x.status === 'planned' ? 'todo' : 'done'}">${x.status === 'planned' ? 'Prévue' : 'Faite'}</span><span class="c-muted" aria-hidden="true">›</span></button>${ipPerSess(c) && x.status === 'done' ? `<button class="btn small ${x.paid ? 'green' : 'dark'}" data-act="ip-sess-pay" data-id="${x.id}" style="flex:0 0 auto" title="${x.paid ? 'Marquer comme non payée' : 'Marquer comme payée'}">${x.paid ? 'Payée ✓' : `<span class="c-red">À régler · ${fmt(ipPrice(c, x))} €</span>`}</button></div>` : ''}`).join('') : '<p class="empty">Aucune séance pour l’instant.</p>'}
 </div>`;
 }
 function viewIpSheet() {
@@ -2890,6 +2899,7 @@ const autoEx = L.filter((l) => l.name).length; const autoSets = L.reduce((a, l) 
 return `<div class="form-ask sd-wrap" role="dialog" aria-modal="true" aria-label="Séance en présentiel"><div class="form-card sd-card">
 <div class="row between" style="gap:10px"><span class="col"><span class="kicker">${esc((C.ip.clients.find((x) => x.id === F.client_id) || {}).name || '')} · présentiel</span><h2>${F.id ? 'Modifier la séance' : (F.status === 'planned' ? 'Planifier une séance' : 'Nouvelle séance')}</h2></span><button class="icon-btn" data-act="ip-form-close" aria-label="Fermer">✕</button></div>
 <div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Date<input class="input" type="date" id="ipf-date" value="${esc(F.session_date)}"></label><label class="field" style="flex:1;min-width:160px">Statut<select class="input" id="ipf-status"><option value="done" ${F.status === 'done' ? 'selected' : ''}>${(() => { const cc = C.ip.clients.find((x) => x.id === F.client_id); return ipPerSess(cc) || ipEmployer(cc) ? 'Faite' : 'Faite (compte dans le pack)'; })()}</option><option value="planned" ${F.status === 'planned' ? 'selected' : ''}>Prévue</option></select></label></div>
+${F.status === 'planned' ? `<div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:120px">Heure<input class="input" type="time" id="ipf-time" value="${esc(F.start_time ? String(F.start_time).slice(0, 5) : '')}"></label><label class="field" style="flex:2;min-width:180px">Lieu<input class="input" id="ipf-place" list="dl-places" value="${esc(F.place || '')}" placeholder="On Air Brotteaux"></label></div><datalist id="dl-places">${[...new Set(C.ip.sessions.map((x) => x.place).filter(Boolean).concat(['On Air Brotteaux']))].map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist><span class="t-12 c-muted">🔔 Le client reçoit un rappel la veille à 18 h et le jour même à 8 h (s’il a activé les notifications).</span>` : ''}
 <div class="col" style="gap:6px"><span class="t-13 t-strong">Exercices</span>
 ${L.length ? `<div class="ipf-head t-12 c-muted"><span>Exercice</span><span>Séries</span><span>Reps</span><span>Charge</span><span></span></div>` : ''}
 ${L.map((l, i) => `<div class="ipf-row"><input class="input" list="dl-lib" data-ipl="${i}" data-k="name" value="${esc(l.name || '')}" placeholder="Exercice"><input class="input" data-ipl="${i}" data-k="sets" type="number" min="0" value="${esc(l.sets == null ? '' : String(l.sets))}" placeholder="séries" aria-label="Séries"><input class="input" data-ipl="${i}" data-k="reps" value="${esc(l.reps || '')}" placeholder="reps" aria-label="Répétitions"><input class="input" data-ipl="${i}" data-k="load" value="${esc(l.load || '')}" placeholder="kg" aria-label="Charge"><button class="icon-btn" data-act="ipf-del-line" data-i="${i}" aria-label="Retirer">✕</button></div>`).join('')}
@@ -2909,6 +2919,8 @@ const v = (id) => { const e = document.getElementById(id); return e ? e.value : 
 if (v('ipf-date') !== undefined) F.session_date = v('ipf-date');
 if (v('ipf-status') !== undefined) F.status = v('ipf-status');
 if (v('ipf-notes') !== undefined) F.notes = v('ipf-notes');
+if (v('ipf-time') !== undefined) F.start_time = v('ipf-time') || null;
+if (v('ipf-place') !== undefined) F.place = v('ipf-place');
 const ni = (x) => (x === undefined ? undefined : (x === '' ? null : Math.max(0, parseInt(x, 10) || 0)));
 if (v('ipf-ex') !== undefined) F.exercises_count = ni(v('ipf-ex'));
 if (v('ipf-sets') !== undefined) F.sets_count = ni(v('ipf-sets'));
@@ -3000,7 +3012,7 @@ try { await q(sb.from('ip_packs').update({ paid: true, paid_on: isoDay(new Date(
 async 'ip-sess-save'() {
 ipReadForm(); const C = S.coach; const F = C.ipForm; if (!F.session_date) { toast('Choisis une date.', true); return; }
 const lines = F.lines.filter((l) => (l.name || '').trim()).map((l) => ({ name: l.name.trim(), sets: l.sets == null ? null : l.sets, reps: (l.reps || '').trim(), load: (l.load || '').trim() }));
-const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null, difficulty: F.difficulty || null };
+const row = { client_id: F.client_id, session_date: F.session_date, status: F.status, lines, exercises_count: F.exercises_count != null ? F.exercises_count : (lines.length || null), sets_count: F.sets_count != null ? F.sets_count : (lines.length ? lines.reduce((a, l) => a + (Number(l.sets) || 0), 0) : null), notes: (F.notes || '').trim() || null, difficulty: F.difficulty || null, start_time: F.start_time || null, place: (F.place || '').trim() || null };
 const cli = C.ip.clients.find((x) => x.id === F.client_id);
 if (row.status === 'planned') row.pack_id = null;
 else if (ipEmployer(cli)) { row.pack_id = null; }

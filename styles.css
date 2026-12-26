@@ -535,3 +535,4 @@ em.down,.wr-d.down{color:#FFB3B3;font-style:normal}
 .cl-ex{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 16px;border-radius:16px;border:1px solid var(--line);background:var(--card,rgba(30,24,60,.7));color:#F4F2FB;text-align:left;cursor:pointer;font:inherit}
 .cl-ex.on{border-color:#B8A6FF;background:rgba(184,166,255,.14)}
 .cl-ex em.up{font-style:normal;font-weight:700;color:#9BE3BC}
+.cl-next{gap:4px;border:1px solid rgba(155,227,188,.35);background:linear-gradient(135deg,rgba(155,227,188,.12),rgba(184,166,255,.06))}
