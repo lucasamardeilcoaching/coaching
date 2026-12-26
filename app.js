@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 23 h 30';
+const APP_VERSION = '26 décembre · 23 h 50';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -863,7 +863,7 @@ i.onerror = () => { if (src !== 'recap-bg.jpg') { const j = new Image(); j.onloa
 i.src = src;
 });
 }
-async function loadRecapBgSetting() { try { const { data } = await sb.from('coach_settings').select('recap_bg_url,recap_bg_path,avatar_url,avatar_path').limit(1).maybeSingle(); S.recapBg = data || null; } catch (e) { S.recapBg = null; } }
+async function loadRecapBgSetting() { try { const { data } = await sb.from('coach_settings').select('recap_bg_url,recap_bg_path,avatar_url,avatar_path,chat_bg_url,chat_bg_path').limit(1).maybeSingle(); S.recapBg = data || null; } catch (e) { S.recapBg = null; } }
 function viewRecapBgCard() {
 const custom = S.recapBg && S.recapBg.recap_bg_url;
 return `<div class="card"><h2>📸 Photo du récap de séance</h2>
@@ -873,6 +873,33 @@ return `<div class="card"><h2>📸 Photo du récap de séance</h2>
 <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn primary small" style="cursor:pointer">Changer la photo<input type="file" accept="image/*" data-bg-file hidden></label>${custom ? '<button class="btn dark small" data-act="bg-reset">Remettre la photo d’origine</button>' : ''}</div>
 </div>`;
 }
+function viewChatBgCard() {
+const u = S.recapBg && S.recapBg.chat_bg_url;
+return `<div class="card"><h2>💬 Fond de la discussion</h2>
+<span class="t-13 c-muted">L’image affichée derrière les messages, dans Messages chez tes élèves. Elle est assombrie pour que les messages restent lisibles.</span>
+${u ? `<div class="bg-prev" style="max-width:180px"><img src="${esc(u)}" alt="Fond actuel de la discussion"></div>` : ''}
+<div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn primary small" style="cursor:pointer">${u ? 'Changer le fond' : 'Choisir une image'}<input type="file" accept="image/*" data-chatbg-file hidden></label>${u ? '<button class="btn dark small" data-act="chatbg-reset">Retirer le fond</button>' : ''}</div>
+<span class="t-12 c-muted">Conseil : une image verticale (format téléphone).</span></div>`;
+}
+async function uploadChatBg(file) {
+if (!file || !/^image\//.test(file.type)) { toast('Choisis une image.', true); return; }
+toast('Envoi de l’image…');
+try {
+const bmp = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u; });
+const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+const uid = S.user.id; const path = `${uid}/chatbg-${Date.now()}.jpg`;
+const up = await sb.storage.from('branding').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (up.error) throw up.error;
+const url = sb.storage.from('branding').getPublicUrl(path).data.publicUrl;
+const old = S.recapBg && S.recapBg.chat_bg_path;
+await q(sb.from('coach_settings').upsert({ coach_id: uid, chat_bg_url: url, chat_bg_path: path, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' }));
+S.recapBg = { ...(S.recapBg || {}), chat_bg_url: url, chat_bg_path: path };
+if (old && old !== path) sb.storage.from('branding').remove([old]).catch(() => null);
+toast('Fond de la discussion enregistré ✓'); render();
+} catch (e) { console.error(e); toast('Impossible d’envoyer l’image, réessaie.', true); }
+}
+document.addEventListener('change', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-chatbg-file]') && t.files && t.files[0]) { uploadChatBg(t.files[0]); t.value = ''; } });
 function viewAvatarCard() {
 const u = S.recapBg && S.recapBg.avatar_url;
 return `<div class="card"><h2>🧑 Ma photo de profil</h2>
@@ -1793,8 +1820,9 @@ ${rows.length ? `<div class="card" style="gap:0">${rows.map((r) => `<div class="
 }
 function viewMessages() {
 store.set('lac_seen_' + S.me.id, new Date().toISOString());
-return `<div class="screen" style="padding-bottom:calc(170px + var(--safe-b))">
-<div class="row" style="padding:4px 4px 10px;border-bottom:1px solid var(--line)">${S.recapBg && S.recapBg.avatar_url ? `<img class="coach-av" src="${esc(S.recapBg.avatar_url)}" alt="Lucas Amardeil" width="44" height="44">` : '<span class="num-badge" style="width:44px;height:44px;border-radius:22px;color:#B8A6FF">LA</span>'}<span class="col"><span class="t-15 t-strong">Lucas Amardeil</span><span class="t-12 c-muted">Ton coach · répond sous 24 h en semaine</span></span></div>
+const wall = S.recapBg && S.recapBg.chat_bg_url;
+return `${wall ? `<div class="chat-wall" style="background-image:linear-gradient(180deg,rgba(12,8,26,.5),rgba(12,8,26,.32) 40%,rgba(12,8,26,.62)),url('${esc(wall)}')"></div>` : ''}<div class="screen${wall ? ' has-wall' : ''}" style="padding-bottom:calc(170px + var(--safe-b))">
+<div class="row chat-head" style="padding:4px 4px 10px;border-bottom:1px solid var(--line)">${S.recapBg && S.recapBg.avatar_url ? `<img class="coach-av" src="${esc(S.recapBg.avatar_url)}" alt="Lucas Amardeil" width="44" height="44">` : '<span class="num-badge" style="width:44px;height:44px;border-radius:22px;color:#B8A6FF">LA</span>'}<span class="col"><span class="t-15 t-strong">Lucas Amardeil</span><span class="t-12 c-muted">Ton coach · répond sous 24 h en semaine</span></span></div>
 <div class="chat">${S.messages.length ? S.messages.map((m) => `<div class="bubble-wrap ${m.author === 'student' ? 'me' : 'them'} ${m.author === 'auto' ? 'auto' : ''}"><span class="bubble-meta">${m.author === 'auto' ? 'Réponse automatique · ' : ''}${dateFr(m.created_at, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${timeFr(m.created_at)}</span><span class="bubble">${esc(m.body)}</span></div>`).join('') : '<p class="empty">Pose ta question, signale une douleur ou raconte ta séance : Lucas te répond ici.</p>'}<span id="chat-end"></span></div>
 </div>
 <form class="composer" data-form="msg"><label class="sr-only" for="msg-in">Écrire un message</label><input id="msg-in" class="input" name="body" autocomplete="off" placeholder="Écris à ton coach…"><button class="send" type="submit" aria-label="Envoyer">${svg('M5 12h14M13 6l6 6-6 6', 20, '#120E24', 2.2)}</button></form>`;
@@ -1829,7 +1857,7 @@ ${S.role === 'student' && S.myAth ? viewMyAthlete() : ''}
 <div class="err" id="cp-err" role="alert"></div>
 <button class="btn primary" type="submit">Enregistrer</button>
 </form>
-${S.role === 'coach' ? viewAvatarCard() + viewRecapBgCard() : ''}
+${S.role === 'coach' ? viewAvatarCard() + viewChatBgCard() + viewRecapBgCard() : ''}
 ${S.role === 'coach' ? `<div class="card"><h2>Progression des charges</h2><p class="empty" style="margin:0">Dans l’éditeur, la charge proposée augmente de ce pas quand l’élève a fait le haut de la fourchette sur toutes ses séries, sans échec et sans dépasser l’effort prévu. Sinon, elle reste identique.</p><label class="field">Pas de progression<select class="input" data-step="1">${[1, 1.25, 2, 2.5, 5].map((v) => `<option value="${v}" ${Number(S.coach.me && S.coach.me.load_step) === v ? 'selected' : ''}>${fmt(v)} kg</option>`).join('')}</select></label></div>` : ''}
 <p class="t-12 c-muted" style="text-align:center;margin:0">Version de l’app : ${APP_VERSION}</p>
 <div class="card"><h2>Installer l’app sur ton téléphone</h2><p class="empty" style="margin:0">iPhone : dans Safari, touche Partager puis « Sur l’écran d’accueil ».<br>Android : dans Chrome, menu ⋮ puis « Installer l’application ».</p></div>
@@ -3771,6 +3799,11 @@ const a = (S.coach.auth || {})[el.dataset.stu]; if (!a || !a.email) { toast('Pas
 el.disabled = true; const { error } = await sb.auth.resetPasswordForEmail(a.email, { redirectTo: location.origin + location.pathname }); el.disabled = false;
 if (error) { toast(/rate|second|limit/i.test(error.message) ? 'Trop d’envois rapprochés : réessaie dans une minute.' : 'Envoi impossible : ' + error.message, true); return; }
 toast(`Invitation envoyée à ${a.email} ✓`);
+},
+async 'chatbg-reset'() {
+const old = S.recapBg && S.recapBg.chat_bg_path;
+try { await q(sb.from('coach_settings').upsert({ coach_id: S.user.id, chat_bg_url: null, chat_bg_path: null, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' })); } catch (e) { return; }
+S.recapBg = { ...(S.recapBg || {}), chat_bg_url: null, chat_bg_path: null }; if (old) sb.storage.from('branding').remove([old]).catch(() => null); toast('Fond retiré'); render();
 },
 'ana-sel'(el) { S.anaSel = S.anaSel === el.dataset.m ? null : el.dataset.m; render(); },
 'lib-mus-open'(el) { S.coach.libMus = S.coach.libMus === el.dataset.id ? null : el.dataset.id; render(); },
