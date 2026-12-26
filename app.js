@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 23 h 00';
+const APP_VERSION = '26 décembre · 23 h 15';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -1948,7 +1948,9 @@ if (!stu) return `<div class="screen">${head}</div>`;
 if (!ed || !ed.progs || !ed.sessions) return `<div class="screen">${head}<div class="boot" style="min-height:160px"><div class="spinner"></div></div></div>`;
 const p = ed.progs.find((x) => x.id === ed.pid);
 const nHid = ed.progs.filter((w) => w.archived).length;
-const weeks = `<div class="ed-weeks">${ed.progs.filter((w) => !w.archived || ed.showHidden || w.id === ed.pid).map((w) => `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}<span class="wk-eye" role="button" tabindex="0" data-act="ed-quick-hide" data-id="${w.id}" title="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}" aria-label="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}">${w.archived ? '👁' : '🙈'}</span></button>`).join('')}${nHid ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
+const SEL = ed.sel; const selBar = SEL ? (() => { const n = SEL.length; const allIds = ed.progs.map((w) => w.id); const hidIds = ed.progs.filter((w) => w.archived).map((w) => w.id); const all = n === allIds.length && n > 0; const selW = ed.progs.filter((w) => SEL.includes(w.id)); const anyVis = selW.some((w) => !w.archived), anyHid = selW.some((w) => w.archived);
+return `<div class="ed-selbar"><span class="t-14 t-strong">${n ? `${n} semaine${n > 1 ? 's' : ''} sélectionnée${n > 1 ? 's' : ''}` : 'Touche les semaines à sélectionner'}</span><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn dark small" data-act="ed-sel-all">${all ? '☐ Tout désélectionner' : '☑ Tout sélectionner'}</button>${hidIds.length ? `<button class="btn dark small" data-act="ed-sel-hidden">🙈 Les masquées (${hidIds.length})</button>` : ''}${anyVis ? `<button class="btn dark small" data-act="ed-sel-hide" data-v="1">🙈 Masquer</button>` : ''}${anyHid ? `<button class="btn dark small" data-act="ed-sel-hide" data-v="0">👁 Réafficher</button>` : ''}${n ? `<button class="btn small ed-sel-del" data-act="ed-sel-del">🗑 Supprimer (${n})</button>` : ''}<button class="btn dark small" data-act="ed-sel-off">Terminer</button></div></div>`; })() : '';
+const weeks = selBar + `<div class="ed-weeks">${ed.progs.filter((w) => SEL || !w.archived || ed.showHidden || w.id === ed.pid).map((w) => SEL ? `<button class="ed-week ${SEL.includes(w.id) ? 'sel' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-sel-toggle" data-id="${w.id}"><span class="t-14 t-strong">${SEL.includes(w.id) ? '☑' : '☐'} ${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}</button>` : `<button class="ed-week ${w.id === ed.pid ? 'on' : ''} ${w.archived ? 'hid' : ''}" data-act="ed-pick" data-id="${w.id}"><span class="t-14 t-strong">${esc(w.week_label)}${w.block_week ? ` <span class="c-lilac t-12">· S${w.block_week}</span>` : ''}</span>${w.archived ? '<span class="tag todo">Masquée</span>' : statusTag(w)}<span class="wk-eye" role="button" tabindex="0" data-act="ed-quick-hide" data-id="${w.id}" title="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}" aria-label="${w.archived ? 'Réafficher' : 'Masquer'} ${esc(w.week_label)}">${w.archived ? '👁' : '🙈'}</span></button>`).join('')}${!SEL && ed.progs.length > 1 ? `<button class="ed-week ed-hidtoggle" data-act="ed-sel-on"><span class="t-13">☑ Sélectionner plusieurs</span></button>` : ''}${nHid && !SEL ? `<button class="ed-week ed-hidtoggle" data-act="ed-toggle-hidden"><span class="t-13">${ed.showHidden ? '🙈 Cacher les semaines masquées' : `👁 Voir les semaines masquées (${nHid})`}</span></button>` : ''}</div>`;
 const clip = edClip();
 const toolbar = `<div class="row" style="flex-wrap:wrap;gap:8px">${clip ? `<button class="btn green small" data-act="ed-paste">📥 Coller ${esc(clip.label)}${clip.nick ? ' (' + esc(clip.nick) + ')' : ''}</button>` : ''}<button class="btn primary small" data-act="ed-new">+ Nouvelle semaine${p ? ' (copie de ' + esc(p.week_label) + ')' : ''}</button>${p ? `<button class="btn dark small" data-act="ed-new-empty">+ Semaine vide</button><select class="input" data-cycle-new="1" style="height:40px;width:auto" aria-label="Créer un cycle"><option value="">+ Cycle de plusieurs semaines…</option>${[4, 8, 12].map((n) => `<option value="${n}">${n} semaines (copies de ${esc(p.week_label)})</option>`).join('')}</select><button class="btn dark small" data-act="ed-export" data-scope="week">⬇ Télécharger ${esc(p.week_label)} (Excel)</button><button class="btn dark small" data-act="ed-export" data-scope="all">⬇ Tout l’historique (Excel)</button>` : ''}</div>`;
 if (!p) return `<div class="screen">${head}${ed.progs.length ? `<div class="ed-top">${weeks}${toolbar}</div>` : toolbar}<div class="card"><p class="empty">${nHid && nHid === ed.progs.length ? `Toutes les semaines de ${esc(stu.nickname)} sont masquées. Clique sur « Voir les semaines masquées » pour les retrouver, ou crée une nouvelle semaine.` : `Aucun programme pour ${esc(stu.nickname)}. Crée sa première semaine.`}</p></div></div>`;
@@ -2171,6 +2173,30 @@ toast('Fichier téléchargé');
 el.disabled = false; el.textContent = label;
 },
 'ed-toggle-hidden'() { const ed = S.coach.ed; ed.showHidden = !ed.showHidden; if (!ed.showHidden) { const cur = ed.progs.find((x) => x.id === ed.pid); if (cur && cur.archived) { const v = ed.progs.find((x) => !x.archived); ed.pid = v ? v.id : null; ed.sessions = null; render(); loadEditorWeek().then(render); return; } } render(); },
+'ed-sel-on'() { S.coach.ed.sel = []; render(); },
+'ed-sel-off'() { S.coach.ed.sel = null; render(); },
+'ed-sel-toggle'(el) { const ed = S.coach.ed; const id = el.dataset.id; ed.sel = ed.sel.includes(id) ? ed.sel.filter((x) => x !== id) : ed.sel.concat([id]); render(); },
+'ed-sel-all'() { const ed = S.coach.ed; ed.sel = ed.sel.length === ed.progs.length ? [] : ed.progs.map((w) => w.id); render(); },
+'ed-sel-hidden'() { const ed = S.coach.ed; ed.sel = ed.progs.filter((w) => w.archived).map((w) => w.id); render(); },
+async 'ed-sel-hide'(el) {
+const ed = S.coach.ed; const v = el.dataset.v === '1'; const ids = ed.progs.filter((w) => ed.sel.includes(w.id) && !!w.archived !== v).map((w) => w.id); if (!ids.length) return;
+try { await q(sb.from('programs').update({ archived: v }).in('id', ids)); ed.progs.forEach((w) => { if (ids.includes(w.id)) w.archived = v; }); toast(`${ids.length} semaine${ids.length > 1 ? 's' : ''} ${v ? 'masquée' : 'réaffichée'}${ids.length > 1 ? 's' : ''}`); if (v && ids.includes(ed.pid) && !ed.showHidden) { const n = ed.progs.find((x) => !x.archived); ed.pid = n ? n.id : null; ed.sessions = null; } render(); if (!ed.sessions) await loadEditorWeek(); } catch (e) { /* toast */ }
+},
+async 'ed-sel-del'(el) {
+const C = S.coach; const ed = C.ed; const W = ed.progs.filter((w) => ed.sel.includes(w.id)); if (!W.length) return; const stu = C.students.find((s) => s.id === C.stu) || {};
+el.disabled = true;
+let nDone = 0, nSess = 0;
+try { const ps = (await q(sb.from('planned_sessions').select('id').in('program_id', W.map((w) => w.id)), true)) || []; nSess = ps.length; if (ps.length) nDone = ((await q(sb.from('done_sessions').select('id').in('planned_session_id', ps.map((x) => x.id)), true)) || []).length; } catch (e) { /* */ }
+el.disabled = false;
+const nVis = W.filter((w) => !w.archived && weekStatus(w).key === 'pub').length;
+let msg = `Supprimer définitivement ${W.length} semaine${W.length > 1 ? 's' : ''} de ${stu.nickname || 'l’élève'} ?\n\n${W.map((w) => w.week_label).join(', ')}\n\n${nSess} séance${nSess > 1 ? 's' : ''} programmée${nSess > 1 ? 's' : ''} seront effacées, sans retour possible.`;
+if (nVis) msg += `\n\n${nVis} de ces semaines ${nVis > 1 ? 'sont visibles' : 'est visible'} dans son app : ${nVis > 1 ? 'elles disparaîtront' : 'elle disparaîtra'}.`;
+if (nDone) msg += `\n\n⚠️ ${stu.nickname || 'L’élève'} a déjà fait ${nDone} séance${nDone > 1 ? 's' : ''} dans ces semaines : tout ce qu’il a noté sera effacé et ses courbes et records seront recalculés. Pour garder ces données, utilise plutôt « Masquer ».`;
+if (!confirm(msg)) return;
+if (nDone && !confirm(`Dernière confirmation : effacer ${W.length} semaine${W.length > 1 ? 's' : ''} et ${nDone} séance${nDone > 1 ? 's' : ''} déjà faite${nDone > 1 ? 's' : ''} ?`)) return;
+let ok = 0; for (const w of W) { try { await q(sb.rpc('delete_week', { pid: w.id })); ok++; } catch (e) { /* toast */ } }
+toast(`${ok} semaine${ok > 1 ? 's' : ''} supprimée${ok > 1 ? 's' : ''}`); ed.sel = null; if (W.some((w) => w.id === ed.pid)) ed.pid = null; await loadEditor();
+},
 async 'ed-quick-hide'(el) {
 const ed = S.coach.ed; const p = ed.progs.find((x) => x.id === el.dataset.id); if (!p) return;
 const v = !p.archived;
