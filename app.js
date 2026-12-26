@@ -3,7 +3,7 @@ Vanilla JS, données Supabase (les règles RLS de la base filtrent ce que chacun
 (() => {
 'use strict';
 const cfg = window.LAC_CONFIG;
-const APP_VERSION = '26 décembre · 20 h 15';
+const APP_VERSION = '26 décembre · 20 h 30';
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -3173,6 +3173,31 @@ return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wra
 <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Encaissé par mois sur ${N} mois">${grid}${bars}${avgLine}</svg>
 <div class="row" style="gap:16px;flex-wrap:wrap" class="t-12"><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B8A6FF;margin-right:6px"></span>En ligne</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#6FD3A0;margin-right:6px"></span>Présentiel</span><span class="t-12 c-muted">Touche une colonne pour voir le mois.</span></div></div>`;
 }
+function valData(months) {
+const C = S.coach; const I = C.ip || { clients: [], sessions: [], packs: [] }; const k7 = (d) => String(d || '').slice(0, 7);
+return months.map((m) => {
+const ses = I.sessions.filter((x) => x.status === 'done' && k7(x.session_date) === k7(m)).map((x) => { const c = I.clients.find((y) => y.id === x.client_id); if (!c || ipEmployer(c)) return null; if (x.pack_id) { const pk = I.packs.find((p) => p.id === x.pack_id); return pk && pk.sessions_total ? (num(pk.price) || 0) / pk.sessions_total : 0; } return ipPerSess(c) ? ipPrice(c, x) : 0; }).filter((v) => v != null);
+const pres = ses.reduce((a, v) => a + v, 0); const dist = C.pay.pays.filter((p) => k7(p.month) === k7(m) && p.status !== 'Annulé').reduce((a, p) => a + (num(p.amount_eur) || 0), 0);
+return { m, pres, dist, n: ses.length, tot: pres + dist };
+});
+}
+function valChart() {
+const C = S.coach; const sel = C.payMonth || curMonth(); const small = window.innerWidth < 640; const N = small ? 6 : 12; const fs = small ? 17 : 11; const k7 = (d) => String(d || '').slice(0, 7);
+const months = [...Array(N)].map((_, i) => addMonth(curMonth(), -(N - 1) + i)); const data = valData(months);
+const max = Math.max(50, ...data.map((d) => d.tot)); const step = max > 1000 ? 500 : max > 400 ? 100 : 50; const top = Math.ceil(max / step) * step;
+const W = 760, H = 260, L = 44, R = 8, T = 22, B = 30; const cw = (W - L - R) / N; const bw = Math.min(38, cw * 0.62); const y = (v) => T + (H - T - B) * (1 - v / top);
+const grid = [...Array(Math.floor(top / step) + 1)].map((_, i) => { const v = i * step; return `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,${v ? .07 : .18})"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="rgba(255,255,255,.45)">${fmt(v)}</text>`; }).join('');
+const pts = data.map((d, i) => ({ x: L + i * cw + cw / 2, y: y(d.tot), d })).filter((p) => p.d.tot > 0);
+const bars = data.map((d, i) => { const x = L + i * cw + (cw - bw) / 2; const cur = k7(d.m) === k7(sel);
+return `<g data-act="pay-month-set" data-m="${d.m}" style="cursor:pointer"><rect x="${L + i * cw}" y="${T}" width="${cw}" height="${H - T - B}" fill="${cur ? 'rgba(184,166,255,.08)' : 'transparent'}"/>${d.dist ? `<rect x="${x}" y="${y(d.dist)}" width="${bw}" height="${y(0) - y(d.dist)}" rx="3" fill="#B8A6FF"/>` : ''}${d.pres ? `<rect x="${x}" y="${y(d.dist + d.pres)}" width="${bw}" height="${y(0) - y(d.pres)}" rx="3" fill="#6FD3A0"/>` : ''}${d.tot ? `<text x="${x + bw / 2}" y="${y(d.tot) - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff">${fmt(Math.round(d.tot))}</text>` : ''}<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="${fs}" fill="${cur ? '#B8A6FF' : 'rgba(255,255,255,.55)'}" font-weight="${cur ? 700 : 400}">${monthShort(d.m)}</text></g>`; }).join('');
+const trend = pts.length > 1 ? `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y - 18}`).join(' ')}" fill="none" stroke="#F5C26B" stroke-width="2" stroke-dasharray="4 4" opacity=".8"/>` : '';
+const cur = data.find((d) => k7(d.m) === k7(sel)) || valData([sel])[0]; const prev = valData([addMonth(sel, -1)])[0];
+const ev = prev.tot > 0 ? Math.round((cur.tot - prev.tot) / prev.tot * 100) : null; const monthName = new Date(sel + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h2>📈 Valeur réalisée par mois</h2><span class="t-13 c-muted">Séances faites + suivis à distance</span></div>
+<div class="sd-stats"><div><span>${esc(monthName)}</span><strong>${eur(Math.round(cur.tot))}</strong>${ev != null ? `<small class="${ev >= 0 ? 'c-green' : 'c-red'}">${ev >= 0 ? '+' : ''}${ev} % vs mois d’avant</small>` : ''}</div><div><span>Présentiel</span><strong>${eur(Math.round(cur.pres))}</strong><small class="c-muted">${cur.n} séance${cur.n > 1 ? 's' : ''}</small></div><div><span>Distanciel</span><strong>${eur(Math.round(cur.dist))}</strong></div></div>
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Valeur réalisée par mois">${grid}${bars}</svg>
+<div class="row" style="gap:16px;flex-wrap:wrap"><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#6FD3A0;margin-right:6px"></span>Présentiel</span><span class="t-12 c-muted"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B8A6FF;margin-right:6px"></span>Distanciel</span><span class="t-12 c-muted">Pack = prix ÷ nb de séances · KeepCool non compté</span></div></div>`;
+}
 function viewIpPayCard(r) {
 const st = r.left > 0.005 ? (r.got > 0 ? 'part' : 'due') : 'ok';
 const tag = { ok: '<span class="tag done">Payé ✓</span>', part: '<span class="tag run">Partiel</span>', due: '<span class="tag pain">À payer</span>' }[st];
@@ -3210,6 +3235,7 @@ ${r.st === 'free' && !r.list.length ? '' : `<div class="row pay-add" style="gap:
 </div>`).join('')}
 ${ipRows.length ? `<span class="section-label">Présentiel</span>${ipRows.map(viewIpPayCard).join('')}` : ''}
 <div class="card"><h2>Historique (6 derniers mois)</h2><div class="ed-table-wrap"><table class="pay-hist"><thead><tr><th>Élève</th>${hist.map((h) => `<th>${monthShort(h)}</th>`).join('')}</tr></thead><tbody>${C.students.map((s) => `<tr><td>${esc(s.nickname)}</td>${hist.map((h) => { const x = payState(s.id, h); const first = C.pay.pays.filter((p) => p.student_id === s.id).map((p) => p.month).sort()[0] || curMonth(); if (h < first && !x.list.length) return '<td class="pay-h"><span class="c-muted">—</span></td>'; return `<td class="pay-h ${x.st}">${x.st === 'free' ? '—' : `${eur(x.paid)}<small> / ${eur(x.price)}</small>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><span class="t-12 c-muted">« — » : mois avant le début du suivi des paiements. Le tarif affiché pour les mois passés est le tarif actuel.</span></div>
+${valChart()}
 ${payChart()}
 </div>`;
 }
